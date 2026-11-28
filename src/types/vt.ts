@@ -305,6 +305,7 @@ export interface VtCargaLoteRow {
     nomeArquivo: string | null
     conteudoHash: string
     importadoEm: string
+    relatorioHash?: string
   }
   linhas: unknown[]
   totais_por_colaborador: unknown[]

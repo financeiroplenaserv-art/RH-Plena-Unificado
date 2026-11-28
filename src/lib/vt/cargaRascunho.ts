@@ -11,12 +11,18 @@ import type { PessoaRelatorio } from '@/lib/vt/gestaoEscalasFlit'
 export const CHAVE_RASCUNHO_CARGA_VT = 'corh:vt:carga'
 
 export interface RascunhoCargaVt {
-  versao: 1
+  /** 2 (28/11/2026) = traz `importadoEm`; 1 = rascunho antigo, restaurável mas de hora desconhecida. */
+  versao: 1 | 2
   /** Competência do relatório ('AAAA-MM'). */
   competencia: string
   nomeArquivo: string | null
-  /** ISO de quando o relatório foi importado. */
+  /** ISO de quando o relatório foi salvo no aparelho. */
   salvoEm: string
+  /**
+   * Instante REAL da importação do arquivo (ISO). null = rascunho antigo (versão 1): conta como
+   * "importação de hora desconhecida" e não pode sobrescrever um lote de outro relatório no banco.
+   */
+  importadoEm: string | null
   pessoas: PessoaRelatorio[]
 }
 
@@ -30,7 +36,8 @@ export function montarRascunhoCarga(
   competencia: string,
   agoraIso: string
 ): RascunhoCargaVt {
-  return { versao: 1, competencia, nomeArquivo, salvoEm: agoraIso, pessoas }
+  // A hora da importação é a hora em que o rascunho é montado (na importação do arquivo).
+  return { versao: 2, competencia, nomeArquivo, salvoEm: agoraIso, importadoEm: agoraIso, pessoas }
 }
 
 /**
@@ -41,7 +48,8 @@ export function montarRascunhoCarga(
 export function validarRascunhoCarga(bruto: unknown): RascunhoCargaVt | null {
   if (!bruto || typeof bruto !== 'object') return null
   const r = bruto as Record<string, unknown>
-  if (r.versao !== 1) return null
+  if (r.versao !== 1 && r.versao !== 2) return null
+  if (r.versao === 2 && typeof r.importadoEm !== 'string') return null
   if (typeof r.competencia !== 'string' || !RE_COMPETENCIA.test(r.competencia)) return null
   if (r.nomeArquivo !== null && typeof r.nomeArquivo !== 'string') return null
   if (typeof r.salvoEm !== 'string') return null
@@ -62,5 +70,7 @@ export function validarRascunhoCarga(bruto: unknown): RascunhoCargaVt | null {
       if (typeof dia.texto !== 'string') return null
     }
   }
-  return bruto as RascunhoCargaVt
+  const valido = bruto as RascunhoCargaVt
+  // Versão 1 não tem a hora: normaliza para null (hora desconhecida).
+  return valido.versao === 1 ? { ...valido, importadoEm: null } : valido
 }

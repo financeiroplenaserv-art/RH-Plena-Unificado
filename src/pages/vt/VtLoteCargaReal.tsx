@@ -19,7 +19,8 @@ import { ajustesDoFechamentoAnterior, ajustesDosExtrasMensais, cargasDoLoteConfi
 import { useVtExtrasMensais } from '@/hooks/useVtExtrasMensais'
 import { centavosParaCampo, validarExtraMensal } from '@/lib/vt/extraMensal'
 import type { VtExtraMensal } from '@/types/vt'
-import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
+import type { FonteLoteCargaVT, LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
+import { avaliarRelatorioNaTela, textoRelatorioMaisAntigo } from '@/lib/vt/relatorioMaisNovo'
 import { formatarDataHora } from '@/lib/utils'
 import type { CoberturaMesRelatorio } from '@/lib/vt/gestaoEscalasFlit'
 import { avisoCargaParcial, bannerEstadoLote } from '@/lib/vt/estadoLote'
@@ -56,13 +57,22 @@ interface VtLoteCargaRealProps {
   bloqueios?: ReadonlyMap<string, string>
   /** `vt.gerenciar`: só quem gerencia lança/remove o extra do mês. */
   podeGerenciar?: boolean
+  /**
+   * Instante REAL da importação do relatório desta tela (28/11/2026). null/ausente = rascunho antigo
+   * do aparelho, de hora desconhecida.
+   */
+  importadoEm?: string | null
+  /** SHA-256 do relatório desta tela (identifica "o mesmo relatório"). */
+  relatorioHash?: string | null
+  /** Descarta o relatório desta tela (limpa o rascunho do aparelho) e volta a mostrar o lote do banco. */
+  onDescartarRelatorio?: () => void
 }
 
 function valor(centavos: number | null) {
   return centavos == null ? '—' : formatarCentavos(centavos)
 }
 
-export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura = null, importacaoSeq = 0, dias, escala = null, colaboradores, nomeArquivo, usuarioId, departamentos, bloqueios, podeGerenciar = false }: VtLoteCargaRealProps) {
+export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura = null, importacaoSeq = 0, dias, escala = null, colaboradores, nomeArquivo, usuarioId, departamentos, bloqueios, podeGerenciar = false, importadoEm = null, relatorioHash = null, onDescartarRelatorio }: VtLoteCargaRealProps) {
   const repositorio = useMemo(() => new RepositorioLoteCargaSupabase(), [])
   // Sem relatório importado neste aparelho, mostra o último lote que existe no banco.
   const [competenciaDoBanco, setCompetenciaDoBanco] = useState<string | null>(null)
@@ -174,7 +184,44 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     }
   }
 
-  const construirLote = async (extrasDoMes: readonly VtExtraMensal[] = extrasMes.extras) => {
+  // Trava "relatório antigo não sobrescreve o rascunho" (28/11/2026): antes de gravar o rascunho ou as
+  // marcas, compara o relatório desta tela com o lote que está AGORA no banco (leitura fresca — o
+  // lote em memória pode estar velho). Banco mais novo (ou de outro relatório, com a hora da tela
+  // desconhecida) → não grava e mostra o banner. Mesmo relatório → grava normalmente.
+  const relatorioDaTela = useMemo(
+    () => ({ nomeArquivo, importadoEm, relatorioHash }),
+    [nomeArquivo, importadoEm, relatorioHash],
+  )
+  const [bloqueioFresco, setBloqueioFresco] = useState<FonteLoteCargaVT | null>(null)
+  useEffect(() => {
+    // Relatório novo na tela (importação nova ou descarte): a conclusão anterior não vale mais.
+    setBloqueioFresco(null)
+  }, [importadoEm, relatorioHash, competenciaImportada])
+
+  const avaliacaoCarregada = useMemo(() => {
+    if (!competenciaImportada || dias.length === 0 || lote?.status !== 'rascunho' || lote.competencia !== competenciaImportada) {
+      return null
+    }
+    const a = avaliarRelatorioNaTela(relatorioDaTela, lote.fonte)
+    return a.bloquear ? a.fonteBanco : null
+  }, [competenciaImportada, dias.length, lote, relatorioDaTela])
+  const fonteBloqueante = bloqueioFresco ?? avaliacaoCarregada
+
+  /** Lê o lote do banco agora e diz se este relatório pode gravar sobre ele. Lança se a leitura falhar. */
+  const verificarRelatorioNoBanco = async (): Promise<{ pode: boolean; fresco: LoteCargaVT | null }> => {
+    const fresco = await repositorio.obterUltimoPorCompetencia(competenciaImportada ?? competencia)
+    if (fresco && fresco.status === 'rascunho') {
+      const a = avaliarRelatorioNaTela(relatorioDaTela, fresco.fonte)
+      if (a.bloquear) {
+        setBloqueioFresco(a.fonteBanco)
+        return { pode: false, fresco }
+      }
+    }
+    setBloqueioFresco(null)
+    return { pode: true, fresco }
+  }
+
+  const construirLote = async (extrasDoMes: readonly VtExtraMensal[] = extrasMes.extras): Promise<'rodou' | 'fila' | 'bloqueado'> => {
     // Trava síncrona: o salvamento automático e o clique em "Construir" podem disparar no mesmo
     // instante (antes de o estado `construindo` chegar à tela) e criariam DOIS rascunhos da mesma
     // competência — o recarregamento mostraria o errado (achado em 28/11/2026). Quem chega no meio
@@ -182,11 +229,13 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     // gravado durante o salvamento automático precisa entrar no rascunho).
     if (construindoRef.current) {
       setRecalculoNaFila(true)
-      return false
+      return 'fila'
     }
     construindoRef.current = true
     setConstruindo(true)
     try {
+      const { pode, fresco } = await verificarRelatorioNoBanco()
+      if (!pode) return 'bloqueado'
       // Erro de leitura dos extras aborta: nunca calcular sem o extra fingindo que ele não existe.
       if (extrasMes.erroLeitura) throw new Error(extrasMes.erroLeitura)
       const ajustesFechamento = await lerAjustesAnteriores()
@@ -217,7 +266,10 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           tipo: 'gestao_escalas_flit',
           nomeArquivo,
           conteudoHash,
-          importadoEm: new Date().toISOString(),
+          // Hora REAL da importação do relatório (não a do cálculo). Hora desconhecida: reaproveita a
+          // do lote do banco quando é o mesmo relatório; sem lote, vale agora.
+          importadoEm: importadoEm ?? fresco?.fonte.importadoEm ?? new Date().toISOString(),
+          ...(relatorioHash ? { relatorioHash } : {}),
         },
         dias: selecao.dias,
         colaboradorIds: selecao.colaboradorIds,
@@ -230,7 +282,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       construindoRef.current = false
       setConstruindo(false)
     }
-    return true
+    return 'rodou'
   }
 
   // Recálculo que chegou durante outro: roda no próximo render (closure com o lote e os extras novos).
@@ -246,11 +298,15 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const gravarEscala = async () => {
     if (!escala || escala.competencia !== competenciaImportada) return
     try {
+      // Marcas de um relatório mais antigo que o do banco também não sobrescrevem as mais novas.
+      const { pode } = await verificarRelatorioNoBanco()
+      if (!pode) return
       await gravarEscalaDiasCompetencia({
         competencia: escala.competencia,
         nomeArquivo: escala.nomeArquivo,
         usuarioId,
         porColaborador: escala.porColaborador,
+        importadoEm,
       })
       setAvisoEscala(null)
     } catch (erro) {
@@ -283,7 +339,8 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     if (!competenciaImportada || competenciaCarregada !== competenciaImportada) return
     if (loading || construindo || !extrasMes.carregado || extrasMes.erroLeitura) return
     setAutoPendente(false)
-    // A escala detalhada é salva sempre (inclusive com lote confirmado: só serve para conferência).
+    // A escala detalhada é salva sempre (inclusive com lote confirmado: só serve para conferência),
+    // salvo se o relatório desta tela for mais antigo que o do banco (trava de 28/11/2026).
     void gravarEscala()
     if (lote?.status === 'confirmado') return
     autoTentadaRef.current = competenciaImportada
@@ -308,7 +365,11 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       // Rascunho existente (ou sendo salvo agora): recalcula para o extra entrar no total e no hash.
       if (lote?.status === 'rascunho' || construindoRef.current) {
         const rodou = await construirLote(atualizados)
-        setExtraMensagem({ ok: true, texto: rodou ? `${textoOk} Rascunho recalculado.` : `${textoOk} O rascunho será recalculado em seguida.` })
+        if (rodou === 'bloqueado') {
+          setExtraMensagem({ ok: true, texto: `${textoOk} O rascunho NÃO foi recalculado: o relatório desta tela é mais antigo que o do banco.` })
+        } else {
+          setExtraMensagem({ ok: true, texto: rodou === 'rodou' ? `${textoOk} Rascunho recalculado.` : `${textoOk} O rascunho será recalculado em seguida.` })
+        }
       } else {
         setExtraMensagem({ ok: true, texto: `${textoOk} Entra ao construir o rascunho.` })
       }
@@ -403,6 +464,17 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             <p className="mt-1">Importe o relatório "Gestão de escalas" do mês acima: o rascunho é salvo no banco automaticamente.</p>
           </div>
         )}
+        {fonteBloqueante && (
+          <div role="alert" data-testid="relatorio-mais-antigo" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
+            <p className="font-semibold">Relatório desta tela é mais antigo que o do banco</p>
+            <p className="mt-1">{textoRelatorioMaisAntigo(fonteBloqueante, formatarDataHora)}</p>
+            {onDescartarRelatorio && (
+              <ModuleButton size="sm" variant="outline" className="mt-2" onClick={onDescartarRelatorio}>
+                Descartar o relatório desta tela
+              </ModuleButton>
+            )}
+          </div>
+        )}
         {avisoParcial && lote?.status !== 'confirmado' && (
           <div role="alert" data-testid="aviso-parcial" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
             {avisoParcial}
@@ -411,10 +483,20 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
 
         <div className="flex flex-wrap items-center gap-2">
           {lote?.status !== 'confirmado' && (
-            <ModuleButton size="sm" disabled={loading || construindo || !competenciaImportada || dias.length === 0} onClick={() => void construirLote()}>
+            <ModuleButton
+              size="sm"
+              disabled={loading || construindo || !competenciaImportada || dias.length === 0 || !!fonteBloqueante}
+              title={fonteBloqueante ? 'Bloqueado: o relatório desta tela é mais antigo que o do banco. Importe o arquivo mais recente.' : undefined}
+              onClick={() => void construirLote()}
+            >
               <RefreshCw className="size-4" />
               {construindo ? 'Construindo...' : lote ? 'Recalcular rascunho' : 'Construir rascunho'}
             </ModuleButton>
+          )}
+          {lote?.status !== 'confirmado' && lote && (
+            <span className="text-[12px] text-muted-foreground" data-testid="ajuda-recalcular">
+              Use depois de registrar cobertura, confirmar rota ou lançar extra — recalcula com o relatório aberto nesta tela.
+            </span>
           )}
           {lote?.status === 'rascunho' && (
             <ModuleButton

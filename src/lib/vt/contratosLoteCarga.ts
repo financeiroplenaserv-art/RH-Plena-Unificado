@@ -4,7 +4,10 @@ export interface FonteLoteCargaVT {
   tipo: 'gestao_escalas_flit'
   nomeArquivo: string | null
   conteudoHash: string
+  /** Instante REAL da importação do relatório (não o do cálculo). Fora do hash do lote. */
   importadoEm: string
+  /** SHA-256 do relatório parseado (28/11/2026) — identifica "o mesmo relatório". Fora do hash do lote. */
+  relatorioHash?: string
 }
 
 export interface PendenciaLoteCargaVT {

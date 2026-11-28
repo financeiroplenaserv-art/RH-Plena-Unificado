@@ -26,9 +26,11 @@ export async function gravarEscalaDiasCompetencia(params: {
   nomeArquivo: string | null
   usuarioId: string
   porColaborador: ReadonlyMap<string, DiasEscalaVt>
+  /** Instante REAL da importação do relatório (28/11/2026); sem ele vale a hora da gravação. */
+  importadoEm?: string | null
 }): Promise<GravacaoEscalaDias> {
   const { competencia, nomeArquivo, usuarioId, porColaborador } = params
-  const agora = new Date().toISOString()
+  const agora = params.importadoEm ?? new Date().toISOString()
   const linhas = [...porColaborador].map(([colaborador_id, dias]) => ({
     colaborador_id,
     competencia,

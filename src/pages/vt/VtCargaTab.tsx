@@ -139,6 +139,8 @@ export function VtCargaTab({
     ferias,
     competencia,
     nomeArquivo,
+    importadoEm,
+    relatorioHash,
     coberturaGeral,
     nomesSemMatch,
     coberturaMes,
@@ -146,6 +148,7 @@ export function VtCargaTab({
     loading,
     importarRelatorio,
     restaurarRascunho,
+    descartarRelatorio,
     reprocessar,
     gravarCargas,
     exportarExcel,
@@ -528,6 +531,16 @@ export function VtCargaTab({
             <InstrucoesCarga />
           </div>
         </ModuleCard>
+        {/* Sem relatório nesta tela (ex.: depois de descartá-lo): mostra o lote que está no banco. */}
+        <VtLoteCargaReal
+          competencia={null}
+          dias={[]}
+          colaboradores={colaboradores}
+          nomeArquivo={null}
+          usuarioId={usuarioId}
+          departamentos={departamentos}
+          podeGerenciar={podeGerenciar}
+        />
       </div>
     )
   }
@@ -669,6 +682,9 @@ export function VtCargaTab({
         departamentos={departamentos}
         bloqueios={bloqueiosLote}
         podeGerenciar={podeGerenciar}
+        importadoEm={importadoEm}
+        relatorioHash={relatorioHash}
+        onDescartarRelatorio={descartarRelatorio}
       />
 
       <ModuleCard

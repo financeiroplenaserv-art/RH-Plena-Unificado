@@ -116,14 +116,14 @@ describe('exemplos da Proposta VT §5', () => {
     expect(r.avisos[0].mensagem).toContain('Suspenso Setrans')
   })
 
-  it('i2) igual a (g) com exceção tarifa cheia: soma integral (SG a conferir)', () => {
+  it('i2) igual a (g) com exceção tarifa cheia: soma integral (SG R$ 5,55 confirmado em 28/11/2026)', () => {
     const r = dia([perna('onibus_intermunicipal', '483M', 0), perna('onibus_municipal_sao_goncalo', '10', 40)], cheia(SUSPENSO))
     expect(r.ida.valorCentavos).toBe(1465)
     expect(r.valorCentavos).toBe(2930)
-    expect(r.status).toBe('pendente')
+    expect(r.status).toBe('confirmado')
     const codigos = r.pendencias.map((p) => p.codigo)
     expect(codigos).not.toContain('BUI_SUSPENSO')
-    expect(codigos).toContain('TARIFA_A_CONFERIR')
+    expect(codigos).not.toContain('TARIFA_A_CONFERIR')
   })
 
   it('j) só trem', () => {

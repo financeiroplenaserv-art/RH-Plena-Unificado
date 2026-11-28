@@ -276,6 +276,91 @@ describe('vertical real do lote', () => {
     expect((screen.getByTestId('conta-escala').textContent ?? '').replace(/\u00a0/g, ' ')).toContain('1 dia × R$ 10,00 no posto POSTO = R$ 10,00')
   })
 
+  describe('relatório antigo não sobrescreve o rascunho (28/11/2026)', () => {
+    const DIAS = [{ colaboradorId: 'pessoa-1', departamentoId: 'posto-1', data: '2026-12-10', origemDia: 'escala' as const }]
+    const base = {
+      competencia: '2026-12',
+      dias: DIAS,
+      colaboradores: COLABORADORES,
+      departamentos: [],
+      usuarioId: 'usuario-1',
+      podeGerenciar: true,
+    }
+    const NOVO = { nomeArquivo: 'novo.xlsx', importadoEm: '2026-11-28T17:46:00.000Z', relatorioHash: 'hash-novo' }
+    const VELHO = { nomeArquivo: 'velho.xlsx', importadoEm: '2026-11-28T17:30:00.000Z', relatorioHash: 'hash-velho' }
+
+    async function construirComNovo() {
+      const onDescartar = vi.fn()
+      const view = render(<VtLoteCargaReal {...base} {...NOVO} onDescartarRelatorio={onDescartar} />)
+      const botao = screen.getByRole('button', { name: 'Construir rascunho' })
+      await waitFor(() => expect(botao).toBeEnabled())
+      fireEvent.click(botao)
+      await screen.findByText('rascunho')
+      // Espera o salvamento automático/fila terminarem antes de trocar o relatório da tela.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Recalcular rascunho' })).toBeEnabled())
+      await new Promise((r) => setTimeout(r, 150))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Recalcular rascunho' })).toBeEnabled())
+      return { ...view, onDescartar }
+    }
+
+    it('banco com relatório mais novo bloqueia o recálculo, mostra o banner e não grava marcas', async () => {
+      escalaBanco.gravacoes.length = 0
+      escalaBanco.falhar = false
+      const { rerender, onDescartar } = await construirComNovo()
+      const versaoAntes = screen.getByText(/versão \d+ ·/).textContent
+
+      const escala = { competencia: '2026-12', nomeArquivo: VELHO.nomeArquivo, porColaborador: new Map([['pessoa-1', {}]]) }
+      rerender(<VtLoteCargaReal {...base} {...VELHO} escala={escala} importacaoSeq={1} onDescartarRelatorio={onDescartar} />)
+
+      expect(await screen.findByTestId('relatorio-mais-antigo')).toHaveTextContent('novo.xlsx')
+      expect(screen.getByTestId('relatorio-mais-antigo')).toHaveTextContent('importe o arquivo mais recente')
+      expect(screen.getByRole('button', { name: 'Recalcular rascunho' })).toBeDisabled()
+      // O salvamento automático (importacaoSeq) também foi barrado: nada novo no banco nem nas marcas.
+      await new Promise((r) => setTimeout(r, 50))
+      expect(escalaBanco.gravacoes).toHaveLength(0)
+      expect(screen.getByText(/versão \d+ ·/).textContent).toBe(versaoAntes)
+    })
+
+    it('"Descartar o relatório desta tela" chama o descarte', async () => {
+      const { rerender, onDescartar } = await construirComNovo()
+      rerender(<VtLoteCargaReal {...base} {...VELHO} onDescartarRelatorio={onDescartar} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Descartar o relatório desta tela' }))
+      expect(onDescartar).toHaveBeenCalledTimes(1)
+    })
+
+    it('importar um arquivo NOVO (hora mais recente) é permitido e grava as marcas com a hora real', async () => {
+      escalaBanco.gravacoes.length = 0
+      const { rerender, onDescartar } = await construirComNovo()
+      const maisNovo = { nomeArquivo: 'maisnovo.xlsx', importadoEm: '2026-11-28T19:00:00.000Z', relatorioHash: 'hash-mais-novo' }
+      const escala = { competencia: '2026-12', nomeArquivo: maisNovo.nomeArquivo, porColaborador: new Map([['pessoa-1', {}]]) }
+      rerender(<VtLoteCargaReal {...base} {...maisNovo} escala={escala} importacaoSeq={1} onDescartarRelatorio={onDescartar} />)
+
+      await waitFor(() => expect(escalaBanco.gravacoes.length).toBeGreaterThan(0))
+      expect(escalaBanco.gravacoes[0]).toMatchObject({ nomeArquivo: 'maisnovo.xlsx', importadoEm: '2026-11-28T19:00:00.000Z' })
+      expect(screen.queryByTestId('relatorio-mais-antigo')).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Recalcular rascunho' })).toBeEnabled())
+    })
+
+    it('mesmo relatório (mesmo hash) pode recalcular, mesmo com hora desconhecida', async () => {
+      const { rerender, onDescartar } = await construirComNovo()
+      rerender(<VtLoteCargaReal {...base} nomeArquivo={NOVO.nomeArquivo} relatorioHash={NOVO.relatorioHash} importadoEm={null} onDescartarRelatorio={onDescartar} />)
+      expect(screen.queryByTestId('relatorio-mais-antigo')).not.toBeInTheDocument()
+      const botao = screen.getByRole('button', { name: 'Recalcular rascunho' })
+      expect(botao).toBeEnabled()
+      expect(screen.getByTestId('ajuda-recalcular')).toHaveTextContent('Use depois de registrar cobertura, confirmar rota ou lançar extra')
+      fireEvent.click(botao)
+      await waitFor(() => expect(screen.queryByText('Construindo...')).not.toBeInTheDocument())
+      expect(screen.queryByTestId('relatorio-mais-antigo')).not.toBeInTheDocument()
+    })
+
+    it('relatório de hora desconhecida e diferente do banco bloqueia', async () => {
+      const { rerender, onDescartar } = await construirComNovo()
+      rerender(<VtLoteCargaReal {...base} nomeArquivo="velho.xlsx" relatorioHash="hash-velho" importadoEm={null} onDescartarRelatorio={onDescartar} />)
+      expect(await screen.findByTestId('relatorio-mais-antigo')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Recalcular rascunho' })).toBeDisabled()
+    })
+  })
+
   it('falha ao gravar a escala vira aviso visível sem bloquear o rascunho', async () => {
     escalaBanco.falhar = true
     const props = {

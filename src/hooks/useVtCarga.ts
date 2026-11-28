@@ -32,6 +32,7 @@ import {
 } from '@/lib/vt/cargaRascunho'
 import { ajusteDoFechamento, competenciaAnterior } from '@/lib/vt/fechamento'
 import type { DiaPlanejadoLoteVT } from '@/lib/vt/construirLote'
+import { hashDoRelatorio } from '@/lib/vt/relatorioMaisNovo'
 import { diasEscalaDoRelatorio, type DiasEscalaVt, type EscalaRelatorioVt } from '@/lib/vt/calendarioEscala'
 
 const SALVAR_RASCUNHO_LEGADO = false
@@ -163,11 +164,23 @@ export function useVtCarga() {
    */
   const pessoasRef = useRef<PessoaRelatorio[] | null>(null)
   const nomeArquivoRef = useRef<string | null>(null)
+  const importadoEmRef = useRef<string | null>(null)
+  /**
+   * Instante REAL em que o relatório aberto nesta tela foi importado (28/11/2026). null = rascunho
+   * antigo do aparelho, de hora desconhecida. Alimenta `fonte.importadoEm` do lote e
+   * `vt_escala_dias.importado_em` — antes valia a hora do CÁLCULO.
+   */
+  const [importadoEm, setImportadoEm] = useState<string | null>(null)
+  /** SHA-256 do relatório parseado — identifica "o mesmo relatório" para a trava de relatório antigo. */
+  const [relatorioHash, setRelatorioHash] = useState<string | null>(null)
 
   /** Volta a tela ao estado vazio — falha do pipeline nunca deixa mistura de meses (auditoria C1). */
   const limparEstado = useCallback(() => {
     pessoasRef.current = null
     nomeArquivoRef.current = null
+    importadoEmRef.current = null
+    setImportadoEm(null)
+    setRelatorioHash(null)
     setCompetencia(null)
     setResultados([])
     setDiasLote([])
@@ -303,7 +316,9 @@ export function useVtCarga() {
       pessoas: PessoaRelatorio[],
       nomeArq: string | null,
       apoio: ApoioCarga,
-      usuarioId?: string
+      usuarioId?: string,
+      /** Instante REAL da importação do arquivo; null = rascunho antigo de hora desconhecida. */
+      importadoEmArq: string | null = null
     ): Promise<string | null> => {
       // Auditoria C1: os estados só são PUBLICADOS no final, no sucesso —
       // antes, uma query que falhava no meio deixava os resultados do
@@ -533,8 +548,12 @@ export function useVtCarga() {
         // Sucesso: publica TUDO de uma vez (C1) e reverifica a gravação no
         // banco para o banner voltar sempre (M1) — inclusive ao reprocessar a
         // MESMA competência (não há efeito por mudança de competência na tela).
+        const hashRelatorio = await hashDoRelatorio(pessoas)
         pessoasRef.current = pessoas
         nomeArquivoRef.current = nomeArq
+        importadoEmRef.current = importadoEmArq
+        setImportadoEm(importadoEmArq)
+        setRelatorioHash(hashRelatorio)
         setCompetencia(comp)
         setCoberturaMes(coberturaMesCalc)
         setNomeArquivo(nomeArq)
@@ -573,11 +592,24 @@ export function useVtCarga() {
       const pessoas = pessoasRef.current
       if (!pessoas) return false
       setLoading(true)
-      const comp = await processarPessoas(pessoas, nomeArquivoRef.current, apoio, usuarioId)
+      const comp = await processarPessoas(pessoas, nomeArquivoRef.current, apoio, usuarioId, importadoEmRef.current)
       return comp != null
     },
     [processarPessoas]
   )
+
+  /**
+   * Descarta o relatório desta tela (e o rascunho do aparelho): a tela volta a mostrar o lote do
+   * banco. Usado quando o banco tem um relatório mais novo que o deste aparelho (28/11/2026).
+   */
+  const descartarRelatorio = useCallback(() => {
+    try {
+      localStorage.removeItem(CHAVE_RASCUNHO_CARGA_VT)
+    } catch {
+      // sem acesso ao armazenamento — a tela já é limpa abaixo
+    }
+    limparEstado()
+  }, [limparEstado])
 
   const importarRelatorio = useCallback(
     async (arquivo: File, apoio: ApoioCarga, usuarioId?: string): Promise<boolean> => {
@@ -589,12 +621,14 @@ export function useVtCarga() {
         const planilha = workbook.Sheets['data'] ?? workbook.Sheets[workbook.SheetNames[0]]
         const linhasBrutas = XLSX.utils.sheet_to_json(planilha, { header: 1, defval: '' }) as unknown[][]
         const pessoas = parseGestaoEscalas(linhasBrutas)
-        const comp = await processarPessoas(pessoas, arquivo.name, apoio, usuarioId)
+        // Hora REAL da importação: gravada no rascunho do aparelho e usada no lote e nas marcas.
+        const importadoEmAgora = new Date().toISOString()
+        const comp = await processarPessoas(pessoas, arquivo.name, apoio, usuarioId, importadoEmAgora)
         if (comp) {
           try {
             localStorage.setItem(
               CHAVE_RASCUNHO_CARGA_VT,
-              JSON.stringify(montarRascunhoCarga(pessoas, arquivo.name, comp, new Date().toISOString()))
+              JSON.stringify(montarRascunhoCarga(pessoas, arquivo.name, comp, importadoEmAgora))
             )
           } catch {
             // Sem espaço no armazenamento: o rascunho é conveniência, nunca bloqueia.
@@ -635,7 +669,7 @@ export function useVtCarga() {
         return false
       }
       setLoading(true)
-      const comp = await processarPessoas(rascunho.pessoas, rascunho.nomeArquivo, apoio, usuarioId)
+      const comp = await processarPessoas(rascunho.pessoas, rascunho.nomeArquivo, apoio, usuarioId, rascunho.importadoEm)
       if (comp) {
         toast.info(
           `Relatório "${rascunho.nomeArquivo ?? 'importado antes'}" restaurado — cálculo refeito com os dados atuais`
@@ -743,6 +777,8 @@ export function useVtCarga() {
     ferias,
     competencia,
     nomeArquivo,
+    importadoEm,
+    relatorioHash,
     foraDoVt,
     coberturaGeral,
     nomesSemMatch,
@@ -751,6 +787,7 @@ export function useVtCarga() {
     loading,
     importarRelatorio,
     restaurarRascunho,
+    descartarRelatorio,
     reprocessar,
     gravarCargas,
     verificarGravacao,

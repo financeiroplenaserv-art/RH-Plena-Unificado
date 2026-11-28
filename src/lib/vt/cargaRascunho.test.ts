@@ -28,9 +28,30 @@ describe('montarRascunhoCarga / validarRascunhoCarga', () => {
     expect(validarRascunhoCarga(r)?.nomeArquivo).toBeNull()
   })
 
-  it('recusa versão diferente', () => {
-    const r = { ...montarRascunhoCarga(PESSOAS, 'a.xlsx', '2026-11', '2026-10-27T12:00:00Z'), versao: 2 }
+  it('recusa versão desconhecida', () => {
+    const r = { ...montarRascunhoCarga(PESSOAS, 'a.xlsx', '2026-11', '2026-10-27T12:00:00Z'), versao: 3 }
     expect(validarRascunhoCarga(r)).toBeNull()
+  })
+
+  it('grava a hora real da importação (versão 2)', () => {
+    const r = montarRascunhoCarga(PESSOAS, 'a.xlsx', '2026-11', '2026-11-28T17:44:00Z')
+    expect(r.versao).toBe(2)
+    expect(validarRascunhoCarga(r)?.importadoEm).toBe('2026-11-28T17:44:00Z')
+  })
+
+  it('versão 2 sem importadoEm é inválida', () => {
+    const { importadoEm: _ignorado, ...semHora } = montarRascunhoCarga(PESSOAS, 'a.xlsx', '2026-11', '2026-11-28T17:44:00Z')
+    void _ignorado
+    expect(validarRascunhoCarga(semHora)).toBeNull()
+  })
+
+  it('rascunho antigo (versão 1, sem a hora) continua restaurável, com importadoEm null', () => {
+    const { importadoEm: _ignorado, ...resto } = montarRascunhoCarga(PESSOAS, 'a.xlsx', '2026-11', '2026-10-27T12:00:00Z')
+    void _ignorado
+    const antigo = { ...resto, versao: 1 }
+    const lido = validarRascunhoCarga(JSON.parse(JSON.stringify(antigo)))
+    expect(lido).not.toBeNull()
+    expect(lido?.importadoEm).toBeNull()
   })
 
   it('recusa competência fora do formato AAAA-MM', () => {

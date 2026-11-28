@@ -57,15 +57,15 @@ export const TARIFAS_MODAIS: readonly TarifaModal[] = [
     regra: 'Regras §7',
   },
   {
-    // Fora do documento de regras: valor do cadastro de tarifas do sistema; gestora deve confirmar.
+    // Confirmado pela gestora em 28/11/2026: R$ 5,55 (ônibus municipal de São Gonçalo).
     chave: 'onibus_municipal_sao_goncalo',
     descricao: 'ônibus municipal de São Gonçalo',
     valorCentavos: 555,
     vigenteDesde: '2026-09-28',
     vigenteAte: null,
     ...RIOCARD_TARIFAS,
-    aConferir: true,
-    regra: 'Proposta VT §5 (tarifa a conferir)',
+    aConferir: false,
+    regra: 'Regras VT — ônibus municipal de São Gonçalo (confirmado pela gestora em 28/11/2026)',
   },
   {
     // Itaboraí (gratuito desde 23/05/2025) e Maricá (EPT "vermelhinho"): perna municipal custa R$ 0.
