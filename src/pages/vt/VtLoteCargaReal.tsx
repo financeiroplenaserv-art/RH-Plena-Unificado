@@ -18,7 +18,10 @@ import { competenciaAnterior } from '@/lib/vt/fechamento'
 import { ajustesDoFechamentoAnterior, ajustesDosExtrasMensais, cargasDoLoteConfirmado, type FechamentoParaAjuste } from '@/lib/vt/pontesLote'
 import { useVtExtrasMensais } from '@/hooks/useVtExtrasMensais'
 import { centavosParaCampo, validarExtraMensal } from '@/lib/vt/extraMensal'
-import type { VtExtraMensal } from '@/types/vt'
+import { useVtExclusoesCarga } from '@/hooks/useVtExclusoesCarga'
+import { removerExcluidosDaCarga, validarExclusaoCarga } from '@/lib/vt/exclusaoCarga'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import type { VtExclusaoCarga, VtExtraMensal } from '@/types/vt'
 import type { FonteLoteCargaVT, LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 import { avaliarRelatorioNaTela, textoRelatorioMaisAntigo } from '@/lib/vt/relatorioMaisNovo'
 import { formatarDataHora } from '@/lib/utils'
@@ -95,6 +98,11 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const [extraValor, setExtraValor] = useState('')
   const [extraMotivo, setExtraMotivo] = useState('')
   const [extraMensagem, setExtraMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
+  const exclusoesMes = useVtExclusoesCarga(competencia || '0000-00', usuarioId)
+  const [tirarPessoa, setTirarPessoa] = useState<string | null>(null)
+  const [tirarMotivo, setTirarMotivo] = useState('')
+  const [tirarErro, setTirarErro] = useState<string | null>(null)
+  const [exclusaoMensagem, setExclusaoMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
   const nomes = useMemo(() => new Map(colaboradores.map((c) => [c.id, c.nome_completo])), [colaboradores])
   const [escalaAberta, setEscalaAberta] = useState<string | null>(null)
   const [avisoEscala, setAvisoEscala] = useState<string | null>(null)
@@ -221,7 +229,10 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     return { pode: true, fresco }
   }
 
-  const construirLote = async (extrasDoMes: readonly VtExtraMensal[] = extrasMes.extras): Promise<'rodou' | 'fila' | 'bloqueado'> => {
+  const construirLote = async (
+    extrasDoMes: readonly VtExtraMensal[] = extrasMes.extras,
+    exclusoesDoMes: readonly VtExclusaoCarga[] = exclusoesMes.exclusoes,
+  ): Promise<'rodou' | 'fila' | 'bloqueado'> => {
     // Trava síncrona: o salvamento automático e o clique em "Construir" podem disparar no mesmo
     // instante (antes de o estado `construindo` chegar à tela) e criariam DOIS rascunhos da mesma
     // competência — o recarregamento mostraria o errado (achado em 28/11/2026). Quem chega no meio
@@ -238,11 +249,13 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       if (!pode) return 'bloqueado'
       // Erro de leitura dos extras aborta: nunca calcular sem o extra fingindo que ele não existe.
       if (extrasMes.erroLeitura) throw new Error(extrasMes.erroLeitura)
+      // Idem para quem foi tirado da carga: sem saber, a pessoa tirada voltaria ao lote em silêncio.
+      if (exclusoesMes.erroLeitura) throw new Error(exclusoesMes.erroLeitura)
       const ajustesFechamento = await lerAjustesAnteriores()
       const dominio = await carregarDominioLote()
       const selecao = selecionarProntosLote({
         dias,
-        colaboradorIds: optantesIds,
+        colaboradorIds: removerExcluidosDaCarga(optantesIds, exclusoesDoMes),
         ...dominio,
       })
       setPendentesIds(selecao.pendentesIds)
@@ -337,7 +350,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   useEffect(() => {
     if (!autoPendente || !podeGerenciar) return
     if (!competenciaImportada || competenciaCarregada !== competenciaImportada) return
-    if (loading || construindo || !extrasMes.carregado || extrasMes.erroLeitura) return
+    if (loading || construindo || !extrasMes.carregado || extrasMes.erroLeitura || !exclusoesMes.carregado || exclusoesMes.erroLeitura) return
     setAutoPendente(false)
     // A escala detalhada é salva sempre (inclusive com lote confirmado: só serve para conferência),
     // salvo se o relatório desta tela for mais antigo que o do banco (trava de 28/11/2026).
@@ -347,7 +360,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     void construirLote()
     // construirLote é recriado a cada render; as condições acima já garantem o estado fresco.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPendente, podeGerenciar, competenciaImportada, competenciaCarregada, loading, construindo, extrasMes.carregado, extrasMes.erroLeitura, lote])
+  }, [autoPendente, podeGerenciar, competenciaImportada, competenciaCarregada, loading, construindo, extrasMes.carregado, extrasMes.erroLeitura, exclusoesMes.carregado, exclusoesMes.erroLeitura, lote])
 
   const banner = bannerEstadoLote({
     competencia,
@@ -403,6 +416,48 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     setExtraValor(centavosParaCampo(e.valor_centavos))
     setExtraMotivo(e.motivo)
     setExtraMensagem(null)
+  }
+
+  const abrirTirar = (colaboradorId: string) => {
+    setTirarPessoa(colaboradorId)
+    setTirarMotivo('')
+    setTirarErro(null)
+  }
+
+  const aplicarExclusao = async (acao: () => Promise<VtExclusaoCarga[]>, textoOk: string) => {
+    setExclusaoMensagem(null)
+    try {
+      const atualizadas = await acao()
+      if (lote?.status === 'rascunho' || construindoRef.current) {
+        const rodou = await construirLote(extrasMes.extras, atualizadas)
+        setExclusaoMensagem({
+          ok: true,
+          texto: rodou === 'bloqueado'
+            ? `${textoOk} O rascunho NÃO foi recalculado: o relatório desta tela é mais antigo que o do banco.`
+            : rodou === 'rodou' ? `${textoOk} Rascunho recalculado.` : `${textoOk} O rascunho será recalculado em seguida.`,
+        })
+      } else {
+        setExclusaoMensagem({ ok: true, texto: `${textoOk} Vale ao construir o rascunho.` })
+      }
+    } catch (erro) {
+      setExclusaoMensagem({ ok: false, texto: erro instanceof Error ? erro.message : 'Erro ao gravar.' })
+    }
+  }
+
+  const confirmarTirar = async () => {
+    if (!tirarPessoa) return
+    const validado = validarExclusaoCarga(tirarMotivo)
+    if (validado.ok === false) {
+      setTirarErro(validado.erro)
+      return
+    }
+    const id = tirarPessoa
+    setTirarPessoa(null)
+    await aplicarExclusao(() => exclusoesMes.tirar(id, validado.motivo), `${nomes.get(id) ?? 'Pessoa'} foi tirada desta carga.`)
+  }
+
+  const devolverACarga = async (e: VtExclusaoCarga) => {
+    await aplicarExclusao(() => exclusoesMes.devolver(e.id), `${nomes.get(e.colaborador_id) ?? 'Pessoa'} voltou para a carga.`)
   }
 
   const confirmarLote = async () => {
@@ -594,7 +649,10 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                     <span className="font-medium">{nomes.get(e.colaborador_id) ?? e.colaborador_id}</span>
                     <span className="tabular-nums">{formatarCentavos(e.valor_centavos)}</span>
                     <span className="text-muted-foreground">— {e.motivo}</span>
-                    {!noLote && <span className="text-amber-700">(fora deste lote: não entra até resolver a pendência da pessoa)</span>}
+                    {!noLote && exclusoesMes.exclusoes.some((x) => x.colaborador_id === e.colaborador_id) && (
+                      <span className="text-amber-700">(pessoa tirada desta carga: o extra não entra)</span>
+                    )}
+                    {!noLote && !exclusoesMes.exclusoes.some((x) => x.colaborador_id === e.colaborador_id) && <span className="text-amber-700">(fora deste lote: não entra até resolver a pendência da pessoa)</span>}
                     {podeGerenciar && !lancamentoTravado && (
                       <>
                         <button type="button" className="text-primary underline" onClick={() => editarExtra(e)}>Editar</button>
@@ -644,6 +702,50 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           )}
           {extraMensagem && (
             <p role={extraMensagem.ok ? 'status' : 'alert'} className={`text-[13px] ${extraMensagem.ok ? 'text-emerald-800' : 'text-red-800'}`}>{extraMensagem.texto}</p>
+          )}
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-border px-4 py-3" data-testid="tiradas-carga">
+          <div>
+            <p className="text-[13px] font-semibold">Tiradas desta carga</p>
+            <p className="text-[12px] text-muted-foreground">
+              Pessoa tirada só de {competencia || '—'} (ex.: já recebeu, vai sair). Sai do lote, do Excel, do Arquivo Riocard e do Fechamento; no mês seguinte volta ao normal.
+            </p>
+          </div>
+          {exclusoesMes.ausente && (
+            <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
+              Falta aplicar a migration 180 (pessoas tiradas da carga). O resto da Carga funciona normalmente.
+            </div>
+          )}
+          {exclusoesMes.erroLeitura && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">{exclusoesMes.erroLeitura}</div>
+          )}
+          {!exclusoesMes.ausente && exclusoesMes.exclusoes.length === 0 && (
+            <p className="text-[13px] text-muted-foreground">Ninguém foi tirado desta carga.</p>
+          )}
+          {!exclusoesMes.ausente && exclusoesMes.exclusoes.length > 0 && (
+            <ul className="space-y-1 text-[13px]">
+              {exclusoesMes.exclusoes.map((e) => (
+                <li key={e.id} className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{nomes.get(e.colaborador_id) ?? e.colaborador_id}</span>
+                  <span className="text-muted-foreground">— {e.motivo}</span>
+                  <span className="text-[12px] text-muted-foreground">
+                    por {e.excluido_por ? (nomes.get(e.excluido_por) ?? 'usuário ' + e.excluido_por.slice(0, 8)) : 'desconhecido'} em {formatarDataHora(e.excluido_em)}
+                  </span>
+                  {podeGerenciar && !lancamentoTravado && (
+                    <button type="button" className="text-primary underline" disabled={exclusoesMes.salvando} onClick={() => void devolverACarga(e)}>
+                      Devolver à carga
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {lancamentoTravado && exclusoesMes.exclusoes.length > 0 && (
+            <p className="text-[12px] text-muted-foreground">Lote confirmado: não dá mais para tirar nem devolver ninguém nesta competência.</p>
+          )}
+          {exclusaoMensagem && (
+            <p role={exclusaoMensagem.ok ? 'status' : 'alert'} className={`text-[13px] ${exclusaoMensagem.ok ? 'text-emerald-800' : 'text-red-800'}`}>{exclusaoMensagem.texto}</p>
           )}
         </div>
 
@@ -699,6 +801,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                     <th className="px-4 py-2.5 text-right">Ajuste</th>
                     <th className="px-4 py-2.5 text-right">Extra no mês</th>
                     <th className="px-4 py-2.5 text-right">Valor final</th>
+                    {podeGerenciar && !lancamentoTravado && !exclusoesMes.ausente && <th className="px-4 py-2.5"><span className="sr-only">Ações</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -727,6 +830,19 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{valor(total.valorCentavos)}</td>
+                      {podeGerenciar && !lancamentoTravado && !exclusoesMes.ausente && (
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            className="whitespace-nowrap text-[12px] text-red-700 underline"
+                            aria-label={`Tirar ${nomes.get(total.colaboradorId) ?? total.colaboradorId} desta carga`}
+                            disabled={exclusoesMes.salvando}
+                            onClick={() => abrirTirar(total.colaboradorId)}
+                          >
+                            Tirar desta carga
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -752,6 +868,29 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           />
         )
       })()}
+      <Dialog open={tirarPessoa != null} onOpenChange={(aberto) => { if (!aberto) setTirarPessoa(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tirar {tirarPessoa ? nomes.get(tirarPessoa) ?? tirarPessoa : ''} desta carga</DialogTitle>
+            <DialogDescription>
+              Só vale para {competencia}. A pessoa sai do lote, do Excel, do Arquivo Riocard e do Fechamento deste mês, e o extra do mês dela também não entra. O motivo e quem tirou ficam registrados.
+            </DialogDescription>
+          </DialogHeader>
+          <label className="block text-[13px] font-medium" htmlFor="motivo-tirar-carga">Motivo (obrigatório)</label>
+          <input
+            id="motivo-tirar-carga"
+            className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+            placeholder="Ex.: já recebeu o VT por fora"
+            value={tirarMotivo}
+            onChange={(ev) => setTirarMotivo(ev.target.value)}
+          />
+          {tirarErro && <p role="alert" className="text-[13px] text-red-800">{tirarErro}</p>}
+          <DialogFooter>
+            <ModuleButton size="sm" variant="outline" onClick={() => setTirarPessoa(null)}>Cancelar</ModuleButton>
+            <ModuleButton size="sm" onClick={() => void confirmarTirar()}>Tirar da carga</ModuleButton>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {lote?.status === 'confirmado' && podeGerenciar && (
         <VtArquivoRiocardDialog open={arquivoRiocardAberto} onOpenChange={setArquivoRiocardAberto} lote={lote} nomes={nomes} />
       )}

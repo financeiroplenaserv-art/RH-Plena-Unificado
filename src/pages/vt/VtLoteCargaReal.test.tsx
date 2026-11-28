@@ -43,12 +43,36 @@ vi.mock('@/lib/vt/carregarDominioLote', () => ({
   })),
 }))
 // Banco: sem fechamento do mês anterior; a gravação para o Fechamento devolve uma linha por carga.
-const banco = vi.hoisted(() => ({ cargasGravadas: [] as Record<string, unknown>[], extras: [] as Record<string, unknown>[] }))
+const banco = vi.hoisted(() => ({
+  cargasGravadas: [] as Record<string, unknown>[],
+  extras: [] as Record<string, unknown>[],
+  exclusoes: [] as Record<string, unknown>[],
+  exclusoesAusente: false,
+}))
 vi.mock('@/lib/supabase', () => {
   const consulta = (tabela: string) => {
     const q: Record<string, unknown> = {}
     let linhas: Record<string, unknown>[] = []
-    for (const m of ['select', 'eq', 'in']) q[m] = () => q
+    let apagarId: unknown = null
+    let apagando = false
+    for (const m of ['select', 'in']) q[m] = () => q
+    q.eq = (coluna: string, valor: unknown) => {
+      if (coluna === 'id') apagarId = valor
+      return q
+    }
+    if (tabela === 'vt_exclusoes_carga') {
+      linhas = banco.exclusoes
+      q.insert = (row: Record<string, unknown>) => {
+        const nova = { id: `e${banco.exclusoes.length + 1}`, excluido_em: '2026-11-28T12:00:00Z', ...row }
+        banco.exclusoes.push(nova)
+        linhas = [nova]
+        return q
+      }
+      q.delete = () => {
+        apagando = true
+        return q
+      }
+    }
     if (tabela === 'vt_extras_mensais') {
       linhas = banco.extras
       q.insert = (row: Record<string, unknown>) => {
@@ -63,7 +87,17 @@ vi.mock('@/lib/supabase', () => {
       linhas = rows.map((_, i) => ({ id: `c${i}` }))
       return q
     }
-    q.then = (ok: (v: unknown) => void) => ok({ data: linhas, error: null })
+    q.then = (ok: (v: unknown) => void) => {
+      if (tabela === 'vt_exclusoes_carga' && banco.exclusoesAusente) {
+        return ok({ data: null, error: { code: '42P01', message: 'relation does not exist' } })
+      }
+      if (apagando) {
+        const i = banco.exclusoes.findIndex((e) => e.id === apagarId)
+        const removidas = i >= 0 ? banco.exclusoes.splice(i, 1) : []
+        return ok({ data: removidas.map((e) => ({ id: e.id })), error: null })
+      }
+      return ok({ data: linhas, error: null })
+    }
     return q
   }
   return { supabase: { from: consulta } }
@@ -192,6 +226,96 @@ describe('vertical real do lote', () => {
     expect(banco.extras).toHaveLength(1)
     expect(banco.extras[0]).toMatchObject({ colaborador_id: 'pessoa-sem-dias', competencia: '2026-11', valor_centavos: 1500, motivo: 'Cobre outro contrato' })
     expect(await screen.findByText('só extra, sem dias de trabalho')).toBeInTheDocument()
+  })
+
+  describe('tirar desta carga', () => {
+    const propsBase = {
+      competencia: '2026-11',
+      dias: [
+        { colaboradorId: 'pessoa-1', departamentoId: 'posto-1', data: '2026-11-10', origemDia: 'escala' as const },
+      ],
+      colaboradores: COLABORADORES,
+      nomeArquivo: 'escalas.xlsx',
+      departamentos: [],
+      usuarioId: 'usuario-1',
+    }
+
+    it('exige motivo, tira a pessoa do lote, lista em "Tiradas desta carga" e devolve à carga', async () => {
+      banco.exclusoes.length = 0
+      banco.extras.length = 0
+      render(<VtLoteCargaReal {...propsBase} podeGerenciar />)
+      const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
+      await waitFor(() => expect(botaoConstruir).toBeEnabled())
+      fireEvent.click(botaoConstruir)
+      await screen.findByText('rascunho')
+      expect(await screen.findByLabelText('Ver a escala de Pessoa Sem Dias')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Tirar Pessoa Sem Dias desta carga' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Tirar da carga' }))
+      expect(await screen.findByText('O motivo é obrigatório.')).toBeInTheDocument()
+      expect(banco.exclusoes).toHaveLength(0)
+
+      fireEvent.change(screen.getByLabelText('Motivo (obrigatório)'), { target: { value: 'Já recebeu por fora' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Tirar da carga' }))
+      expect(await screen.findByText(/Pessoa Sem Dias foi tirada desta carga\. (Rascunho recalculado|O rascunho será recalculado em seguida)\./)).toBeInTheDocument()
+      expect(banco.exclusoes[0]).toMatchObject({ colaborador_id: 'pessoa-sem-dias', competencia: '2026-11', motivo: 'Já recebeu por fora', excluido_por: 'usuario-1' })
+
+      // Saiu da tabela do lote; aparece na lista de tiradas com o motivo.
+      await waitFor(() => expect(screen.queryByLabelText('Ver a escala de Pessoa Sem Dias')).not.toBeInTheDocument())
+      const lista = screen.getByTestId('tiradas-carga')
+      expect(lista).toHaveTextContent('Pessoa Sem Dias')
+      expect(lista).toHaveTextContent('Já recebeu por fora')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Devolver à carga' }))
+      expect(await screen.findByText(/Pessoa Sem Dias voltou para a carga\./)).toBeInTheDocument()
+      expect(banco.exclusoes).toHaveLength(0)
+      expect(await screen.findByLabelText('Ver a escala de Pessoa Sem Dias')).toBeInTheDocument()
+    })
+
+    it('extra do mês de pessoa tirada não entra no lote', async () => {
+      banco.exclusoes.length = 0
+      banco.extras.length = 0
+      banco.extras.push({ id: 'x1', colaborador_id: 'pessoa-sem-dias', competencia: '2026-11', valor_centavos: 1500, motivo: 'Cobre outro contrato' })
+      banco.exclusoes.push({ id: 'e1', colaborador_id: 'pessoa-sem-dias', competencia: '2026-11', motivo: 'Vai sair', excluido_por: 'usuario-1', excluido_em: '2026-11-28T12:00:00Z' })
+      render(<VtLoteCargaReal {...propsBase} podeGerenciar />)
+      expect(await screen.findByText('pessoa tirada desta carga: o extra não entra', { exact: false })).toBeInTheDocument()
+      // O salvamento automático constrói o rascunho sozinho (nada salvo no banco ainda).
+      expect(await screen.findByLabelText('Ver a escala de Pessoa Trabalhou')).toBeInTheDocument()
+      expect(screen.queryByLabelText('Ver a escala de Pessoa Sem Dias')).not.toBeInTheDocument()
+      banco.extras.length = 0
+      banco.exclusoes.length = 0
+    })
+
+    it('sem permissão de gerenciar não há ação; com lote confirmado a ação some', async () => {
+      banco.exclusoes.length = 0
+      const { rerender } = render(<VtLoteCargaReal {...propsBase} />)
+      const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
+      await waitFor(() => expect(botaoConstruir).toBeEnabled())
+      fireEvent.click(botaoConstruir)
+      await screen.findByText('rascunho')
+      expect(screen.queryByRole('button', { name: /desta carga$/ })).not.toBeInTheDocument()
+
+      rerender(<VtLoteCargaReal {...propsBase} podeGerenciar />)
+      expect(await screen.findByRole('button', { name: 'Tirar Pessoa Trabalhou desta carga' })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Confirmar lote' }))
+      await screen.findByText('confirmado')
+      expect(screen.queryByRole('button', { name: /desta carga$/ })).not.toBeInTheDocument()
+    })
+
+    it('sem a migration 180 mostra o aviso e o resto da Carga funciona', async () => {
+      banco.exclusoesAusente = true
+      try {
+        render(<VtLoteCargaReal {...propsBase} podeGerenciar />)
+        expect(await screen.findByText(/Falta aplicar a migration 180/)).toBeInTheDocument()
+        const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
+        await waitFor(() => expect(botaoConstruir).toBeEnabled())
+        fireEvent.click(botaoConstruir)
+        expect(await screen.findByText('rascunho')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /desta carga$/ })).not.toBeInTheDocument()
+      } finally {
+        banco.exclusoesAusente = false
+      }
+    })
   })
 
   it('salva o rascunho no banco sozinho ao importar (importacaoSeq) e avisa quando o relatório é parcial', async () => {

@@ -164,6 +164,16 @@ export interface VtExtraMensal {
   atualizado_em: string
 }
 
+/** Pessoa tirada de UMA carga mensal, com motivo e autoria (migration 180). */
+export interface VtExclusaoCarga {
+  id: string
+  colaborador_id: string
+  competencia: string // 'AAAA-MM'
+  motivo: string
+  excluido_por: string | null
+  excluido_em: string
+}
+
 /** Marcas do relatório "Gestão de escalas" por colaborador × competência (migration 178). */
 export interface VtEscalaDiasLinha {
   id: string

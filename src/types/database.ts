@@ -21,6 +21,7 @@ import type {
   VtCarga,
   VtCobertura,
   VtExtraMensal,
+  VtExclusaoCarga,
   VtEscalaDiasLinha,
   VtFechamento,
   VtPacote,
@@ -1011,6 +1012,13 @@ export type Database = {
         Row: VtExtraMensal & Record<string, unknown>
         Insert: Partial<VtExtraMensal> & Record<string, unknown>
         Update: Partial<VtExtraMensal> & Record<string, unknown>
+        Relationships: []
+      }
+      // Pessoa tirada de uma carga mensal (migration 180)
+      vt_exclusoes_carga: {
+        Row: VtExclusaoCarga & Record<string, unknown>
+        Insert: Partial<VtExclusaoCarga> & Record<string, unknown>
+        Update: Partial<VtExclusaoCarga> & Record<string, unknown>
         Relationships: []
       }
       // Marcas do relatório Gestão de escalas por colaborador × competência (migration 178)
