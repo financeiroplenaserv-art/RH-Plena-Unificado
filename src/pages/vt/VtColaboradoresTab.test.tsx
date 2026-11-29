@@ -129,3 +129,69 @@ describe('VtColaboradoresTab — exceção "pagar tarifa cheia"', () => {
     expect(screen.getByText('Presumida')).toBeInTheDocument()
   })
 })
+
+describe('VtColaboradoresTab — conferência dos 6% no Alterdata', () => {
+  const pessoas: VtColaborador[] = [
+    { ...PESSOA, id: 'a', nome_completo: 'ANA', vt_seis_conferido: null },
+    { ...PESSOA, id: 'b', nome_completo: 'BRUNO', vt_seis_conferido: true, vt_seis_conferido_em: '2026-11-29T15:00:00Z' },
+    { ...PESSOA, id: 'c', nome_completo: 'CARLA', vt_seis_conferido: false, vt_seis_conferido_em: '2026-11-29T15:00:00Z' },
+  ]
+  const montar = (extra: Partial<React.ComponentProps<typeof VtColaboradoresTab>> = {}, lista = pessoas) =>
+    render(
+      <VtColaboradoresTab
+        colaboradores={lista}
+        departamentos={[]}
+        trajetos={[]}
+        loading={false}
+        podeGerenciar
+        salvarVtColaborador={vi.fn()}
+        ehFerista={() => false}
+        registrarConferenciaSeis={vi.fn(async () => ({ ok: true, gravadas: 1 }))}
+        {...extra}
+      />,
+    )
+
+  it('mostra o selo discreto de cada situação', () => {
+    montar()
+    expect(screen.getByText('6%: não conferido')).toBeInTheDocument()
+    expect(screen.getByText('6%: conferido 29/11 (sim)')).toBeInTheDocument()
+    expect(screen.getByText('6%: conferido 29/11 (não)')).toBeInTheDocument()
+  })
+
+  it('registra a conferência de uma pessoa: "Tem 6%" e "Não tem 6%"', async () => {
+    const registrar = vi.fn(async () => ({ ok: true, gravadas: 1 }))
+    montar({ registrarConferenciaSeis: registrar })
+    fireEvent.click(screen.getByLabelText('Conferir 6% no Alterdata — ANA'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Não tem 6%' }))
+    await waitFor(() => expect(registrar).toHaveBeenCalledWith(['a'], false))
+  })
+
+  it('seleção múltipla confere várias pessoas de uma vez', async () => {
+    const registrar = vi.fn(async () => ({ ok: true, gravadas: 2 }))
+    montar({ registrarConferenciaSeis: registrar })
+    fireEvent.click(screen.getByLabelText('Selecionar ANA'))
+    fireEvent.click(screen.getByLabelText('Selecionar BRUNO'))
+    fireEvent.click(screen.getByRole('button', { name: 'Conferir 6% das selecionadas' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Tem 6%' }))
+    await waitFor(() => expect(registrar).toHaveBeenCalledWith(['a', 'b'], true))
+  })
+
+  it('quem só visualiza vê o selo mas não as ações', () => {
+    montar({ registrarConferenciaSeis: undefined })
+    expect(screen.getByText('6%: não conferido')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Conferir 6% no Alterdata — ANA')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Selecionar ANA')).not.toBeInTheDocument()
+  })
+
+  it('abre já filtrado por "Sem conferência dos 6%" quando vem do aviso da Carga', () => {
+    montar({ filtroConferenciaInicial: 'sem_conferencia' })
+    expect(screen.getByText('ANA')).toBeInTheDocument()
+    expect(screen.queryByText('BRUNO')).not.toBeInTheDocument()
+  })
+
+  it('sem a migration (coluna ausente) a coluna e as ações somem', () => {
+    montar({}, [{ ...PESSOA, id: 'a', nome_completo: 'ANA' }])
+    expect(screen.queryByText(/6%:/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Conferir 6% no Alterdata — ANA')).not.toBeInTheDocument()
+  })
+})

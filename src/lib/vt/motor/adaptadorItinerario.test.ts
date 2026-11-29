@@ -51,6 +51,8 @@ describe('adaptador Google → motor', () => {
       secao: null,
       embarqueEm: '2026-11-23T06:57:24Z',
       operadora: 'Prefeitura de Niterói',
+      municipioOrigem: 'Niterói',
+      municipioDestino: 'Niterói',
     }])
     expect(avisos).toEqual([])
     expect(calcularAlternativaSentido(alt, ATIVADO, DATA).resultado).toMatchObject({ valorCentavos: 445, status: 'confirmado' })

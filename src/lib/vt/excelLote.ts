@@ -36,6 +36,7 @@ export async function montarWorkbookLote(lote: LoteCargaVT, nomes?: ReadonlyMap<
     'Ajuste (R$)': (total.ajusteCentavos - (total.extraMensalCentavos ?? 0)) / 100,
     'Extra no mês (R$)': (total.extraMensalCentavos ?? 0) / 100,
     'Motivo do extra': total.extraMensalMotivo ?? '',
+    ...((total.extraMensalJaeCentavos ?? 0) > 0 ? { 'Extra pago no Jaé (R$)': total.extraMensalJaeCentavos! / 100 } : {}),
     'Total a creditar (R$)': total.valorCentavos == null ? null : total.valorCentavos / 100,
   }))
   const worksheet = XLSX.utils.json_to_sheet(dados)

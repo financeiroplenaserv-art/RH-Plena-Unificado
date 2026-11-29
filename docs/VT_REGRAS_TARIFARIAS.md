@@ -196,6 +196,16 @@ A tabela atual da Riocard prevê, com BUI, **R$ 9,40** para:
 
 Fonte: [Riocard — tarifas](http://www.riocardmais.com.br/Tarifas).
 
+### BUI só quando a viagem cruza municípios (parecer vt-rio, 29/11/2026)
+
+A tabela acima descreve combinações, mas **o BUI só vale no deslocamento entre dois ou mais municípios**. Município único (casa e posto na mesma cidade, sem condução intermunicipal) **não tem BUI**, qualquer que seja a combinação (trem + metrô, trem + ônibus municipal etc.): paga-se cada condução à parte.
+
+- Lei estadual 5.628/2009, art. 3º e art. 4º, parágrafo único, e Decreto 42.262/2010, art. 4º: o Bilhete Único Intermunicipal é para o deslocamento entre municípios; ônibus municipal, trem e metrô só entram **integrados a um serviço intermunicipal**. Fontes: [Lei 5.628/2009](https://www.normasbrasil.com.br/norma/lei-5628-2009-rj_157856.html) e [Decreto 42.262/2010](https://www.normasbrasil.com.br/norma/decreto-42262-2010-rj_158450.html).
+- A integração trem + Bilhete Único Carioca acabou em 2017 e o trem não aceita Jaé ([Diário do Transporte, 16/05/2017](https://diariodotransporte.com.br/2017/05/16/supervia-anuncia-fim-da-integracao-pelo-bilhete-unico-carioca/)).
+- Exemplo: casa e posto no Rio, trem + ônibus do Rio = trem R$ 7,60 (Riocard) + ônibus R$ 5,00 (Jaé) = **R$ 12,60 por sentido** (R$ 25,20/dia), não R$ 9,40. Se a casa fosse em outro município (ex.: Nova Iguaçu) e o posto no Rio, a viagem cruza e o BUI (R$ 9,40) vale.
+- **No motor** (`calcularSentido.ts`, `travessiaDoPar`): par com ônibus intermunicipal sempre cruza; nos demais, cruza se os municípios conhecidos (casa, posto e os das conduções) têm pelo menos dois diferentes; "não cruza" só quando casa e posto são conhecidos e iguais. **Município desconhecido nunca presume travessia**: o par é cobrado à parte e a pendência `BUI_MUNICIPIOS_DESCONHECIDOS` mantém o dia como "pendente" até alguém conferir. A política de "integração presumida" (§ acima) é sobre o **cartão** (situação do BU na Riocard); ela não cria integração em viagem dentro de um só município.
+- As cidades de casa e do posto são gravadas em `calculoMotor.cidadesViagem` ao salvar a revisão (evidências anteriores não têm o campo).
+
 ## 6. São Gonçalo, Itaboraí, Maricá e Niterói
 
 **Não existe uma tarifa única para todo o par.** A [Portaria DETRO/PRES 1.960/2026](https://www.sindpass.com.br/wp-content/uploads/2026/02/Portaria-DETRO-Reajuste-2026.pdf), vigente desde 15/02/2026, mostra exemplos:

@@ -7,7 +7,7 @@ import { carregarConfigCracha } from '@/lib/ceu/crachasDados'
 import { logoDaEmpresa } from '@/lib/ceu/crachas'
 import { estruturaAusente } from '@/lib/materiais/erros'
 import { lerDiasEscala, type DiasEscalaVt } from '@/lib/vt/calendarioEscala'
-import type { ItinerarioVT } from '@/lib/vt/contratosTarifarios'
+import { carregarItinerariosDoLote } from '@/lib/vt/itinerariosDoLote'
 import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 import {
   ErroComunicado,
@@ -91,20 +91,7 @@ export async function carregarComunicados(
   }
 
   // Rota confirmada usada no lote: decisão → itinerário.
-  const decisaoIds = [...new Set(lote.linhas.filter((l) => ids.includes(l.colaboradorId) && l.decisaoTrajetoId).map((l) => l.decisaoTrajetoId as string))]
-  const decisoes = await emLotes(decisaoIds, async (parte) => {
-    const { data, error } = await supabase.from('vt_trajeto_decisoes').select('id, itinerario_id').in('id', parte)
-    if (error) throw new Error(`Não foi possível ler as rotas: ${error.message}`)
-    return (data ?? []) as { id: string; itinerario_id: string | null }[]
-  })
-  const itinerarioIds = [...new Set(decisoes.map((d) => d.itinerario_id).filter((x): x is string => !!x))]
-  const itins = await emLotes(itinerarioIds, async (parte) => {
-    const { data, error } = await supabase.from('vt_itinerarios').select('id, itinerario').in('id', parte)
-    if (error) throw new Error(`Não foi possível ler os itinerários: ${error.message}`)
-    return (data ?? []) as { id: string; itinerario: ItinerarioVT }[]
-  })
-  const itinPorId = new Map(itins.map((i) => [i.id, i.itinerario]))
-  const itinerarios = new Map(decisoes.map((d) => [d.id, d.itinerario_id ? itinPorId.get(d.itinerario_id) ?? null : null]))
+  const itinerarios = await carregarItinerariosDoLote(lote, ids)
 
   const periodo = periodoDoLote(lote)
   const comunicados: ComunicadoVt[] = []

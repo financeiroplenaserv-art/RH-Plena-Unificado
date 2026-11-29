@@ -41,9 +41,22 @@ vi.mock('@/lib/vt/conferenciaPedidoRiocard', async (importOriginal) => ({
   baixarTextoPuro: (nome: string, conteudo: string) => baixados.push({ nome, conteudo }),
 }))
 
+// Divisão Jaé × Riocard: por padrão tudo Riocard; os testes de Jaé sobrescrevem por pessoa.
+const jaePorPessoa = vi.hoisted(() => ({ valores: {} as Record<string, number> }))
+vi.mock('@/lib/vt/itinerariosDoLote', () => ({ carregarItinerariosDoLote: vi.fn(async () => new Map()) }))
+vi.mock('@/lib/vt/divisaoJae', () => ({
+  calcularDivisoesDoLote: (l: { totaisPorColaborador: { colaboradorId: string; valorCentavos: number | null }[] }) =>
+    new Map(l.totaisPorColaborador.map((t) => {
+      const total = t.valorCentavos ?? 0
+      const jae = Math.min(jaePorPessoa.valores[t.colaboradorId] ?? 0, total)
+      return [t.colaboradorId, { jaeCentavos: jae, riocardCentavos: total - jae, diasComJae: jae > 0 ? 1 : 0 }]
+    })),
+}))
+
 function lote(totais: Record<string, number | null>): LoteCargaVT {
   return {
     competencia: '2026-12',
+    linhas: [],
     totaisPorColaborador: Object.entries(totais).map(([colaboradorId, valorCentavos]) => ({ colaboradorId, valorCentavos })),
   } as unknown as LoteCargaVT
 }
@@ -54,7 +67,7 @@ function anexar(...nomes: string[]) {
 }
 
 describe('VtArquivoRiocardDialog', () => {
-  beforeEach(() => { baixados.length = 0 })
+  beforeEach(() => { baixados.length = 0; jaePorPessoa.valores = {} })
 
   it('lê dois relatórios, mostra uma linha por CNPJ, avisa relatório antigo e lista quem fica fora', async () => {
     render(<VtArquivoRiocardDialog open onOpenChange={() => {}} lote={lote({ p1: 1000, p2: 2500, p3: 800, p4: 0 })} nomes={new Map()} />)
@@ -102,6 +115,30 @@ describe('VtArquivoRiocardDialog', () => {
     expect(linhasEa[0]).toBe(`0000101PEDIDO01.00${CNPJ_EA}`)
     expect(linhasEa[1]).toBe('0000202' + '0772'.padEnd(15, ' ') + '00001000')
     expect(linhasEa[2]).toBe('0000399' + '0000001000')
+  })
+
+  it('o TXT leva só a parte Riocard e a parte Jaé aparece numa lista à parte (Riocard + Jaé + fora = lote)', async () => {
+    // p1: R$ 10,00 no total, R$ 4,00 no Jaé; p2: só Jaé (R$ 25,00); p3 (sem Riocard): R$ 8,00 sem Jaé.
+    jaePorPessoa.valores = { p1: 400, p2: 2500 }
+    render(<VtArquivoRiocardDialog open onOpenChange={() => {}} lote={lote({ p1: 1000, p2: 2500, p3: 800 })} nomes={new Map()} />)
+    anexar('ea.pdf', 'tech.pdf')
+    const linhas = await screen.findAllByTestId('linha-arquivo')
+    // Arquivo da EA: só os R$ 6,00 do Riocard da Ana; a Bia (só Jaé) não entra em arquivo nenhum.
+    expect(within(linhas[0]).getByText('R$ 6,00')).toBeInTheDocument()
+    expect(linhas).toHaveLength(1)
+
+    const jae = screen.getByTestId('carregar-no-jae')
+    expect(within(jae).getByText(/Carregar no Jaé \(manual\) \(2\)/)).toBeInTheDocument()
+    expect(within(jae).getByText(/Jaé R\$ 4,00 · Riocard R\$ 6,00/)).toBeInTheDocument()
+    expect(within(jae).getByText(/Jaé R\$ 25,00 · só Jaé/)).toBeInTheDocument()
+    const fora = screen.getByTestId('fora-do-arquivo')
+    expect(within(fora).getByText(/só Jaé: nada a carregar no Riocard/)).toBeInTheDocument()
+    expect(screen.queryByText(/A conferência não fecha/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText(/Conferi a lista de quem fica fora/))
+    fireEvent.click(screen.getByRole('button', { name: /Baixar arquivo\(s\)/ }))
+    expect(baixados).toHaveLength(1)
+    expect(baixados[0].conteudo.split('\r\n')[1]).toBe('0000202' + '0772'.padEnd(15, ' ') + '00000600')
   })
 
   it('recusa PDF que não é da Riocard', async () => {

@@ -10,7 +10,8 @@
 import type { ItinerarioVT, PernaItinerarioVT } from '@/lib/vt/contratosTarifarios'
 import type { LinhaLoteCargaVT, LoteCargaVT, TotalColaboradorLoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 import { montarCalendarioEscala, type DiasEscalaVt, type TipoDiaEscala } from '@/lib/vt/calendarioEscala'
-import { calcularDia } from '@/lib/vt/motor/calcularDia'
+import { dividirJaeRiocard, type DivisaoJaeRiocard } from '@/lib/vt/divisaoJae'
+import { recalcularDiaDoItinerario } from '@/lib/vt/recalculoItinerario'
 import { pernaMotorDeItinerario, situacaoBuDoCadastro } from '@/lib/vt/motor/adaptadorItinerario'
 import type { ModalPerna, ResultadoSentidoMotor } from '@/lib/vt/motor/tipos'
 
@@ -77,8 +78,8 @@ export function nomeArquivoComunicado(nome: string, cpf: string | number | null 
   return `${pessoa}_${onze}_vale-transporte_${d}-${m}-${a}.pdf`
 }
 
-export function nomeZipComunicados(competencia: string): string {
-  return `comunicados-vt_${competencia.slice(0, 7)}.zip`
+export function nomeZipComunicados(competencia: string, parte = 1): string {
+  return `comunicados-vt_${competencia.slice(0, 7)}${parte > 1 ? `_parte${parte}` : ''}.zip`
 }
 
 // ---------------------------------------------------------------- Bilhete Único
@@ -142,26 +143,8 @@ function integracoesDoSentido(r: ResultadoSentidoMotor): IntegracaoComunicado[] 
  * `calculoMotor` não afirma integração nenhuma.
  */
 export function integracoesDoItinerario(itinerario: ItinerarioVT): { ida: IntegracaoComunicado[]; volta: IntegracaoComunicado[] } {
-  const cm = itinerario.calculoMotor
-  if (!cm) return { ida: [], volta: [] }
-  const ida = itinerario.pernas.filter((p) => p.sentido === 'ida').sort((a, b) => a.sequencia - b.sequencia)
-  const volta = itinerario.pernas.filter((p) => p.sentido === 'volta').sort((a, b) => a.sequencia - b.sequencia)
-  try {
-    const r = calcularDia({
-      itinerario: { ida: ida.map((p) => pernaMotorDeItinerario(p).perna), volta: volta.map((p) => pernaMotorDeItinerario(p).perna) },
-      cartao: {
-        situacaoBu: situacaoBuDoCadastro(cm.cartao.situacaoBu),
-        consultadoEm: cm.cartao.consultadoEm,
-        bunConfirmadoNoPortal: null,
-        politicaIntegracao: cm.cartao.politicaIntegracao ?? 'presumida',
-        motivoTarifaCheia: cm.cartao.motivoTarifaCheia ?? null,
-      },
-      dataServico: cm.dataServico,
-    })
-    return { ida: integracoesDoSentido(r.ida), volta: integracoesDoSentido(r.volta) }
-  } catch {
-    return { ida: [], volta: [] }
-  }
+  const r = recalcularDiaDoItinerario(itinerario)
+  return r ? { ida: integracoesDoSentido(r.ida), volta: integracoesDoSentido(r.volta) } : { ida: [], volta: [] }
 }
 
 export interface SentidoComunicado {
@@ -281,6 +264,8 @@ export function linhasDaConta(
   linhasPagas: readonly LinhaLoteCargaVT[],
   total: TotalColaboradorLoteCargaVT,
   nomePosto: (id: string) => string,
+  /** Parte Jaé × Riocard (só quando há Jaé: 29/11/2026). */
+  divisao: DivisaoJaeRiocard | null = null,
 ): LinhaContaComunicado[] {
   const grupos = new Map<string, { posto: string; origem: string; custo: number | null; dias: number }>()
   for (const l of [...linhasPagas].sort((a, b) => a.data.localeCompare(b.data))) {
@@ -298,8 +283,20 @@ export function linhasDaConta(
   const ajusteFechamento = total.ajusteCentavos - extra
   if (ajusteFechamento < 0) saida.push({ texto: 'Desconto do fechamento do mês anterior (faltas)', valorCentavos: ajusteFechamento })
   if (ajusteFechamento > 0) saida.push({ texto: 'Crédito do fechamento do mês anterior', valorCentavos: ajusteFechamento })
-  if (extra !== 0) saida.push({ texto: `Extra do mês${total.extraMensalMotivo ? ` (${total.extraMensalMotivo})` : ''}`, valorCentavos: extra })
-  saida.push({ texto: 'VALOR CARREGADO NO SEU CARTÃO', valorCentavos: total.valorCentavos, destaque: true })
+  if (extra !== 0) {
+    const noJae = (total.extraMensalJaeCentavos ?? 0) > 0 ? ' — no Jaé' : ''
+    saida.push({ texto: `Extra do mês${total.extraMensalMotivo ? ` (${total.extraMensalMotivo})` : ''}${noJae}`, valorCentavos: extra })
+  }
+  if (divisao && divisao.jaeCentavos > 0) {
+    // Parte do dia paga no Jaé (ônibus municipal do Rio fora de integração): carregada à parte.
+    if (divisao.riocardCentavos > 0) {
+      saida.push({ texto: 'Total do período (Riocard + Jaé)', valorCentavos: total.valorCentavos })
+      saida.push({ texto: 'VALOR CARREGADO NO RIOCARD', valorCentavos: divisao.riocardCentavos, destaque: true })
+    }
+    saida.push({ texto: 'VALOR A CARREGAR NO JAÉ', valorCentavos: divisao.jaeCentavos, destaque: true })
+  } else {
+    saida.push({ texto: 'VALOR CARREGADO NO SEU CARTÃO', valorCentavos: total.valorCentavos, destaque: true })
+  }
   return saida
 }
 
@@ -359,6 +356,10 @@ export interface ComunicadoVt {
   tiposPresentes: TipoDiaEscala[]
   trajetos: TrajetoComunicado[]
   conta: LinhaContaComunicado[]
+  /** Parte Jaé × Riocard; null = a pessoa não paga nada no Jaé neste lote. */
+  divisao: DivisaoJaeRiocard | null
+  /** Explicação curta ao colaborador quando há Jaé (null = nada a explicar). */
+  notaJae: string | null
   motivoZero: string | null
   excedenteTruncadoCentavos: number
   usaIntegracao: boolean
@@ -388,6 +389,8 @@ export function montarComunicadoVt(e: EntradaComunicadoVt): ComunicadoVt {
   })
 
   const tipos = new Set(dias.map((d) => d.tipo))
+  const calculada = dividirJaeRiocard(linhas, e.total.valorCentavos, e.itinerarios, e.total.extraMensalJaeCentavos ?? 0)
+  const divisao = calculada.jaeCentavos > 0 ? calculada : null
   return {
     titulo: tituloComunicado(e.lote.competencia, e.periodo),
     competencia: e.lote.competencia,
@@ -404,7 +407,11 @@ export function montarComunicadoVt(e: EntradaComunicadoVt): ComunicadoVt {
     temMarcas: !!e.marcas,
     tiposPresentes: (Object.keys(ROTULO_DIA_COMUNICADO) as TipoDiaEscala[]).filter((t) => tipos.has(t)),
     trajetos,
-    conta: linhasDaConta(linhas, e.total, e.nomePosto),
+    conta: linhasDaConta(linhas, e.total, e.nomePosto, divisao),
+    divisao,
+    notaJae: divisao
+      ? 'O ônibus municipal do Rio é pago no cartão Jaé, separado do Riocard: parte do seu VT vem no Riocard e parte no Jaé, como indicado acima.'
+      : null,
     motivoZero: motivoValorZero(e.total, dias, !!e.marcas),
     excedenteTruncadoCentavos: e.total.excedenteTruncadoCentavos ?? 0,
     usaIntegracao: trajetos.some((t) => t.sentidos.some((s) => s.integracoes.length > 0)),

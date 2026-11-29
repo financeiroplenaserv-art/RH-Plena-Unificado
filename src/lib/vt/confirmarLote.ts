@@ -42,11 +42,24 @@ export class RepositorioLoteCargaEmMemoria {
     return lote ? clonar(lote) : null
   }
 
-  async obterUltimoPorCompetencia(competencia: string): Promise<LoteCargaVT | null> {
+  async obterUltimoPorCompetencia(competencia: string, parte?: number): Promise<LoteCargaVT | null> {
+    const parteDe = (l: LoteCargaVT) => l.fonte?.parte ?? 1
     const lote = [...this.lotes.values()]
-      .filter((item) => item.competencia === competencia)
-      .sort((a, b) => b.versaoConteudo - a.versaoConteudo || b.id.localeCompare(a.id))[0]
+      .filter((item) => item.competencia === competencia && (parte == null || parteDe(item) === parte))
+      .sort((a, b) => parteDe(b) - parteDe(a) || b.versaoConteudo - a.versaoConteudo || b.id.localeCompare(a.id))[0]
     return lote ? clonar(lote) : null
+  }
+
+  /** Último lote de cada parte da competência (espelha o repositório Supabase, migration 181). */
+  async listarPartes(competencia: string): Promise<{ partes: LoteCargaVT[]; ausente: boolean }> {
+    const parteDe = (l: LoteCargaVT) => l.fonte?.parte ?? 1
+    const porParte = new Map<number, LoteCargaVT>()
+    for (const l of [...this.lotes.values()].filter((x) => x.competencia === competencia)) {
+      const atual = porParte.get(parteDe(l))
+      if (!atual || l.versaoConteudo > atual.versaoConteudo) porParte.set(parteDe(l), l)
+    }
+    const partes = [...porParte.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => clonar(l))
+    return { partes, ausente: false }
   }
 
   async competenciaMaisRecente(): Promise<string | null> {

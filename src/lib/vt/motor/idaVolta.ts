@@ -4,7 +4,7 @@ import { calcularDia } from '@/lib/vt/motor/calcularDia'
 import { calcularSentido } from '@/lib/vt/motor/calcularSentido'
 import { pernasMotorDoItinerario } from '@/lib/vt/motor/adaptadorItinerario'
 import { normalizarLinha, opcoesSecaoDetro } from '@/lib/vt/motor/tarifas'
-import type { FatosCartaoMotor, ResultadoDiaMotor, ResultadoSentidoMotor } from '@/lib/vt/motor/tipos'
+import type { CidadesViagemMotor, FatosCartaoMotor, ResultadoDiaMotor, ResultadoSentidoMotor } from '@/lib/vt/motor/tipos'
 
 /** Identificador gravado em vt_trajeto_decisoes.cotacao_id quando o preço vem do motor novo. */
 export const MOTOR_COTACAO_ID = 'motor_v1'
@@ -21,11 +21,12 @@ export function calcularAlternativaSentido(
   alternativa: AlternativaRotaGoogleVT,
   cartao: FatosCartaoMotor,
   dataServico: string,
+  cidadesViagem?: CidadesViagemMotor | null,
 ): AlternativaComMotor {
   const { pernas, avisos } = pernasMotorDoItinerario(alternativa.itinerario.pernas)
   return {
     alternativa,
-    resultado: calcularSentido({ pernas, cartao, dataServico }),
+    resultado: calcularSentido({ pernas, cartao, dataServico, cidadesViagem: cidadesViagem ?? null }),
     avisosMotor: avisos,
   }
 }
@@ -50,6 +51,7 @@ export function calcularDiaIdaVolta(
   volta: AlternativaRotaGoogleVT,
   cartao: FatosCartaoMotor,
   dataServico: string,
+  cidadesViagem?: CidadesViagemMotor | null,
 ): ResultadoDiaMotor {
   return calcularDia({
     itinerario: {
@@ -58,6 +60,7 @@ export function calcularDiaIdaVolta(
     },
     cartao,
     dataServico,
+    cidadesViagem: cidadesViagem ?? null,
   })
 }
 
@@ -82,6 +85,7 @@ export function combinarIdaVolta(
   dataServico: string,
   horarioReferencia?: HorarioReferenciaVT,
   enderecoCasa?: string,
+  cidadesViagem?: CidadesViagemMotor | null,
 ): AlternativaRotaGoogleVT {
   const secoesDetro: NonNullable<CalculoMotorItinerarioVT['secoesDetro']> = []
   for (const [sentido, alt] of [['ida', ida], ['volta', volta]] as const) {
@@ -117,6 +121,7 @@ export function combinarIdaVolta(
     ...(secoesDetro.length ? { secoesDetro } : {}),
     ...(horarioReferencia ? { horarioReferencia } : {}),
     ...(enderecoCasa ? { enderecoCasa } : {}),
+    ...(cidadesViagem && (cidadesViagem.casa || cidadesViagem.posto) ? { cidadesViagem: { casa: cidadesViagem.casa, posto: cidadesViagem.posto } } : {}),
   }
   const manual = ida.itinerario.provedor === 'manual' || volta.itinerario.provedor === 'manual'
   const rotaManual = ida.itinerario.rotaManual ?? volta.itinerario.rotaManual

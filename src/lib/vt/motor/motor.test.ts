@@ -21,13 +21,52 @@ function perna(modal: ModalPerna, linha: string | null, min = 0, secao?: number)
   return { modal, linha, embarqueEm: hora(min), secao: secao ?? null }
 }
 
-function dia(pernas: PernaMotor[], cartao: FatosCartaoMotor, data = DATA): ResultadoDiaMotor {
-  return calcularDia({ itinerario: { ida: pernas, volta: pernas }, cartao, dataServico: data })
+const CIDADES_CRUZAM = { casa: 'Nova Iguaçu', posto: 'Rio de Janeiro' }
+const CIDADES_RIO = { casa: 'Rio de Janeiro', posto: 'Rio de Janeiro' }
+
+function dia(pernas: PernaMotor[], cartao: FatosCartaoMotor, data = DATA, cidadesViagem?: { casa: string | null; posto: string | null }): ResultadoDiaMotor {
+  return calcularDia({ itinerario: { ida: pernas, volta: pernas }, cartao, dataServico: data, cidadesViagem })
 }
 
 function cita(r: ResultadoDiaMotor, trecho: string): boolean {
   return r.explicacao.some((p) => p.regra.includes(trecho))
 }
+
+describe('BUI só quando a viagem cruza municípios (Lei 5.628/2009, parecer de 29/11/2026)', () => {
+  const tremMaisRio = () => [perna('trem', null, 0), perna('onibus_municipal_rio', '474', 20)]
+
+  it('Rio → Rio: trem + ônibus do Rio = 7,60 + 5,00 por sentido, 5,00 no Jaé, sem BUI', () => {
+    const r = dia(tremMaisRio(), ATIVO, DATA, CIDADES_RIO)
+    expect(r.ida.valorCentavos).toBe(1260)
+    expect(r.valorCentavos).toBe(2520)
+    expect(r.ida.valorJaeCentavos).toBe(500)
+    expect(r.status).toBe('confirmado')
+    expect(cita(r, 'BUI só entre municípios')).toBe(true)
+  })
+
+  it('casa na Baixada e posto no Rio: trem + ônibus do Rio integram pelo BUI (9,40)', () => {
+    const r = dia(tremMaisRio(), ATIVO, DATA, CIDADES_CRUZAM)
+    expect(r.ida.valorCentavos).toBe(940)
+    expect(r.ida.valorJaeCentavos).toBe(0)
+  })
+
+  it('cidades desconhecidas: não presume travessia — cobra à parte e fica pendente', () => {
+    const r = dia(tremMaisRio(), ATIVO)
+    expect(r.ida.valorCentavos).toBe(1260)
+    expect(r.status).toBe('pendente')
+    expect(r.pendencias.some((p) => p.codigo === 'BUI_MUNICIPIOS_DESCONHECIDOS')).toBe(true)
+  })
+
+  it('SG → Rio com intermunicipal + ônibus do Rio continua BUI sem precisar das cidades', () => {
+    const r = dia([perna('onibus_intermunicipal', '536R', 0), perna('onibus_municipal_rio', '474', 30)], ATIVO)
+    expect(r.ida.valorCentavos).toBe(940)
+  })
+
+  it('Niterói: intermunicipal + ônibus de Niterói segue pelo BUI (24/11/2026)', () => {
+    const r = dia([perna('onibus_intermunicipal', '536R', 0), perna('onibus_municipal_niteroi', '35', 30)], ATIVO, DATA, { casa: 'São Gonçalo', posto: 'Niterói' })
+    expect(r.ida.valorCentavos).toBe(940)
+  })
+})
 
 describe('exemplos da Proposta VT §5', () => {
   it('a) 1 ônibus municipal de Niterói por sentido', () => {
@@ -135,14 +174,14 @@ describe('exemplos da Proposta VT §5', () => {
   })
 
   it('k1) trem + metrô com BUI elegível: 940', () => {
-    const r = dia([perna('trem', null, 0), perna('metro', null, 30)], ATIVO)
+    const r = dia([perna('trem', null, 0), perna('metro', null, 30)], ATIVO, DATA, CIDADES_CRUZAM)
     expect(r.ida.valorCentavos).toBe(940)
     expect(r.valorCentavos).toBe(1880)
     expect(r.status).toBe('confirmado')
   })
 
   it('k2) trem + metrô com "Não possui BU": integra (presumida) — 940', () => {
-    const r = dia([perna('trem', null, 0), perna('metro', null, 30)], SEM_BU)
+    const r = dia([perna('trem', null, 0), perna('metro', null, 30)], SEM_BU, DATA, CIDADES_CRUZAM)
     expect(r.ida.valorCentavos).toBe(940)
     expect(r.status).toBe('confirmado')
     expect(r.regularizarCartao).toBe(true)
@@ -265,7 +304,7 @@ describe('BUN — elegibilidade e limites', () => {
 
 describe('BUI — elegibilidade, teto e simetria', () => {
   it('BUI suspenso: integra (presumida); com a exceção, soma das integrais', () => {
-    const r = dia([perna('trem', null, 0), perna('metro', null, 30)], SUSPENSO)
+    const r = dia([perna('trem', null, 0), perna('metro', null, 30)], SUSPENSO, DATA, CIDADES_CRUZAM)
     expect(r.ida.valorCentavos).toBe(940)
     expect(r.status).toBe('confirmado')
     const c = dia([perna('trem', null, 0), perna('metro', null, 30)], cheia(SUSPENSO))
@@ -319,7 +358,7 @@ describe('BUI — elegibilidade, teto e simetria', () => {
   it('janela do metrô é 120 min', () => {
     const r = dia([perna('trem', null, 0), perna('metro', null, 130)], ATIVO)
     expect(r.ida.valorCentavos).toBe(1550)
-    const ok = dia([perna('trem', null, 0), perna('metro', null, 120)], ATIVO)
+    const ok = dia([perna('trem', null, 0), perna('metro', null, 120)], ATIVO, DATA, CIDADES_CRUZAM)
     expect(ok.ida.valorCentavos).toBe(940)
   })
 

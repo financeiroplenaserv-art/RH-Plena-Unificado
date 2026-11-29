@@ -141,6 +141,8 @@ export interface ColaboradorOptante {
   matricula: string | null
   status: string
   vt_optante: boolean | null
+  /** Conferência dos 6% no Alterdata (migration 183): quando não é null, ela MANDA sobre o relatório. */
+  vt_seis_conferido?: boolean | null
 }
 
 export interface MudancaOptante {
@@ -159,6 +161,8 @@ export interface PreviaOptantes {
   virarOptante: MudancaOptante[]
   deixarDeSerOptante: MudancaOptante[]
   semMudanca: MudancaOptante[]
+  /** O relatório discorda da conferência registrada dos 6%: NÃO grava, conferir no Alterdata. */
+  divergenciasConferencia: MudancaOptante[]
   conflitos: {
     colaborador: ColaboradorOptante
     descontaRegistro: RegistroAlterdata
@@ -196,6 +200,8 @@ export function criarCasador(colaboradores: ColaboradorOptante[]) {
   }
 }
 
+const temConferencia = (c: ColaboradorOptante) => c.vt_seis_conferido === true || c.vt_seis_conferido === false
+
 type Achado = { colaborador: ColaboradorOptante; registro: RegistroAlterdata; por: 'cpf' | 'matricula' }
 
 export function calcularPreviaOptantes(
@@ -208,6 +214,7 @@ export function calcularPreviaOptantes(
     virarOptante: [],
     deixarDeSerOptante: [],
     semMudanca: [],
+    divergenciasConferencia: [],
     conflitos: [],
     naoEncontradosDesconta: [],
     naoEncontradosNaoBeneficiario: [],
@@ -235,12 +242,14 @@ export function calcularPreviaOptantes(
     }
     const m: MudancaOptante = { colaborador: d.colaborador, registro: d.registro, para: true, casadoPor: d.por }
     if (d.colaborador.vt_optante === true) previa.semMudanca.push(m)
+    else if (temConferencia(d.colaborador)) previa.divergenciasConferencia.push(m)
     else previa.virarOptante.push(m)
   }
   for (const [id, n] of noNao) {
     if (noDesconta.has(id)) continue
     const m: MudancaOptante = { colaborador: n.colaborador, registro: n.registro, para: false, casadoPor: n.por }
     if (n.colaborador.vt_optante === false) previa.semMudanca.push(m)
+    else if (temConferencia(n.colaborador)) previa.divergenciasConferencia.push(m)
     else previa.deixarDeSerOptante.push(m)
   }
   for (const c of colaboradores) {
@@ -251,6 +260,7 @@ export function calcularPreviaOptantes(
   previa.virarOptante.sort(porNome)
   previa.deixarDeSerOptante.sort(porNome)
   previa.semMudanca.sort(porNome)
+  previa.divergenciasConferencia.sort(porNome)
   previa.foraDosRelatorios.sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'))
   return previa
 }

@@ -5,6 +5,7 @@
 import type { AbaExcel } from '@/lib/vt/excelImportacoes'
 import type { RelatorioRiocard } from '@/lib/vt/importacaoRiocard'
 import type { ResultadoPedidoRiocard, TotalPedidoRiocard } from '@/lib/vt/pedidoRiocard'
+import type { DivisaoJaeRiocard } from '@/lib/vt/divisaoJae'
 
 export const DIAS_RELATORIO_ANTIGO = 7
 
@@ -14,23 +15,45 @@ export interface ConferenciaPedidoRiocard {
   totalArquivosCentavos: number
   totalForaComValorCentavos: number
   foraComValor: number
+  /** Soma da parte Jaé (carregada à mão, fora do TXT). */
+  totalJaeCentavos: number
+  /** Quantas pessoas têm parte Jaé. */
+  pessoasJae: number
 }
 
+/** Parte Riocard de uma pessoa: sem divisão informada, o valor inteiro (comportamento antigo). */
+function parteRiocard(t: TotalPedidoRiocard, divisao?: ReadonlyMap<string, DivisaoJaeRiocard>): number {
+  const d = divisao?.get(t.colaboradorId)
+  return d ? d.riocardCentavos : Math.max(0, t.valorCentavos ?? 0)
+}
+
+/**
+ * Integridade: Riocard (arquivos) + Riocard de quem fica fora + Jaé = total do lote. `totais` traz o
+ * valor FINAL de cada pessoa; `divisao` (opcional) diz quanto é Jaé e quanto é Riocard.
+ */
 export function conferirIntegridadePedido(
   totais: readonly TotalPedidoRiocard[],
   resultado: ResultadoPedidoRiocard,
+  divisao?: ReadonlyMap<string, DivisaoJaeRiocard>,
 ): ConferenciaPedidoRiocard {
-  const valorPorId = new Map(totais.map((t) => [t.colaboradorId, t.valorCentavos ?? 0]))
+  const porId = new Map(totais.map((t) => [t.colaboradorId, t]))
   const totalLoteCentavos = totais.reduce((s, t) => s + (t.valorCentavos && t.valorCentavos > 0 ? t.valorCentavos : 0), 0)
   const totalArquivosCentavos = resultado.arquivos.reduce((s, a) => s + a.totalCentavos, 0)
-  const foraComValorLista = resultado.fora.filter((f) => (valorPorId.get(f.colaboradorId) ?? 0) > 0)
-  const totalForaComValorCentavos = foraComValorLista.reduce((s, f) => s + (valorPorId.get(f.colaboradorId) ?? 0), 0)
+  const foraComValorLista = resultado.fora.filter((f) => {
+    const t = porId.get(f.colaboradorId)
+    return t ? parteRiocard(t, divisao) > 0 : false
+  })
+  const totalForaComValorCentavos = foraComValorLista.reduce((s, f) => s + parteRiocard(porId.get(f.colaboradorId)!, divisao), 0)
+  const jae = totais.map((t) => divisao?.get(t.colaboradorId)?.jaeCentavos ?? 0)
+  const totalJaeCentavos = jae.reduce((s, v) => s + v, 0)
   return {
-    ok: totalArquivosCentavos + totalForaComValorCentavos === totalLoteCentavos,
+    ok: totalArquivosCentavos + totalForaComValorCentavos + totalJaeCentavos === totalLoteCentavos,
     totalLoteCentavos,
     totalArquivosCentavos,
     totalForaComValorCentavos,
     foraComValor: foraComValorLista.length,
+    totalJaeCentavos,
+    pessoasJae: jae.filter((v) => v > 0).length,
   }
 }
 
@@ -50,13 +73,14 @@ export function relatorioRiocardAntigo(r: Pick<RelatorioRiocard, 'emitidoEm'>, h
 
 const reais = (centavos: number) => Number((centavos / 100).toFixed(2))
 
-/** Abas do Excel de conferência: o que vai em cada arquivo e quem fica fora. */
+/** Abas do Excel de conferência: o que vai em cada arquivo, quem fica fora e o que se carrega no Jaé. */
 export function abasConferenciaPedidoRiocard(
   totais: readonly TotalPedidoRiocard[],
   resultado: ResultadoPedidoRiocard,
+  divisao?: ReadonlyMap<string, DivisaoJaeRiocard>,
 ): AbaExcel[] {
-  const valorPorId = new Map(totais.map((t) => [t.colaboradorId, t.valorCentavos]))
-  return [
+  const porId = new Map(totais.map((t) => [t.colaboradorId, t]))
+  const abas: AbaExcel[] = [
     {
       nome: 'No arquivo',
       linhas: [
@@ -67,14 +91,28 @@ export function abasConferenciaPedidoRiocard(
     {
       nome: 'Fora do arquivo',
       linhas: [
-        ['Nome', 'Valor (R$)', 'Motivo'],
+        ['Nome', 'Valor Riocard (R$)', 'Motivo'],
         ...resultado.fora.map((f) => {
-          const v = valorPorId.get(f.colaboradorId)
-          return [f.nome, v == null ? '' : reais(v), f.motivo]
+          const t = porId.get(f.colaboradorId)
+          return [f.nome, t ? reais(parteRiocard(t, divisao)) : '', f.motivo]
         }),
       ],
     },
   ]
+  if (divisao) {
+    const jae = totais
+      .map((t) => ({ nome: t.nome, d: divisao.get(t.colaboradorId), total: t.valorCentavos ?? 0 }))
+      .filter((x) => (x.d?.jaeCentavos ?? 0) > 0)
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+    abas.push({
+      nome: 'Carregar no Jaé (manual)',
+      linhas: [
+        ['Nome', 'Valor no Jaé (R$)', 'Valor no Riocard (R$)', 'Total do lote (R$)'],
+        ...jae.map((x) => [x.nome, reais(x.d!.jaeCentavos), reais(x.d!.riocardCentavos), reais(x.total)]),
+      ],
+    })
+  }
+  return abas
 }
 
 /** Baixa um texto puro (ASCII) sem BOM. */

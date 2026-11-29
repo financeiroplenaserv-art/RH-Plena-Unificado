@@ -12,6 +12,8 @@ export interface ExtraMensalParaAjuste {
   competencia: string
   valor_centavos: number
   motivo: string
+  /** Ausente (ou migration 182 não aplicada) = Riocard. */
+  cartao?: 'riocard' | 'jae' | null
   criado_por?: string | null
   criado_em?: string
 }
@@ -34,6 +36,7 @@ export function ajustesDosExtrasMensais(
         data: null,
         tipo: 'credito' as const,
         origem: 'extra_mensal' as const,
+        ...(e.cartao === 'jae' ? { cartaoDestino: 'jae' as const } : {}),
         valorCentavos: e.valor_centavos,
         evidencia: motivo,
         criadoPor: e.criado_por ?? 'extra_mensal',

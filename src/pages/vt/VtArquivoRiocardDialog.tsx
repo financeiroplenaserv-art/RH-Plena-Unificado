@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Download, FileText } from 'lucide-react'
 import {
   Dialog,
@@ -30,6 +30,9 @@ import {
 } from '@/lib/vt/conferenciaPedidoRiocard'
 import { baixarExcelConferencia } from '@/lib/vt/excelImportacoes'
 import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
+import { carregarItinerariosDoLote } from '@/lib/vt/itinerariosDoLote'
+import { calcularDivisoesDoLote, type DivisaoJaeRiocard } from '@/lib/vt/divisaoJae'
+import { parteDoLote } from '@/lib/vt/partesLote'
 
 interface Props {
   open: boolean
@@ -64,7 +67,22 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
   const [erro, setErro] = useState<string | null>(null)
   const [conferiFora, setConferiFora] = useState(false)
   const [agora, setAgora] = useState<Date>(() => agoraBrasil())
+  // Parte Jaé × Riocard (29/11/2026): o TXT leva só a parte Riocard; o Jaé a gestora carrega à mão.
+  const [divisao, setDivisao] = useState<ReadonlyMap<string, DivisaoJaeRiocard> | null>(null)
+  const [erroDivisao, setErroDivisao] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (!open) return
+    let ativo = true
+    setDivisao(null)
+    setErroDivisao(null)
+    carregarItinerariosDoLote(lote)
+      .then((itins) => { if (ativo) setDivisao(calcularDivisoesDoLote(lote, itins)) })
+      .catch((e) => { if (ativo) setErroDivisao(e instanceof Error ? e.message : 'Não foi possível ler as rotas do lote.') })
+    return () => { ativo = false }
+  }, [open, lote])
+
+  // Valor FINAL de cada pessoa no lote (conferência) e só a parte RIOCARD (o que vai no TXT).
   const totais: TotalPedidoRiocard[] = useMemo(
     () =>
       lote.totaisPorColaborador.map((t) => ({
@@ -74,20 +92,42 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
       })),
     [lote, colaboradores, nomes],
   )
+  const totaisRiocard: TotalPedidoRiocard[] = useMemo(
+    () => totais.map((t) => {
+      const d = divisao?.get(t.colaboradorId)
+      return d && t.valorCentavos != null ? { ...t, valorCentavos: d.riocardCentavos } : t
+    }),
+    [totais, divisao],
+  )
 
   const resultado = useMemo(() => {
-    if (!colaboradores || relatorios.length === 0) return null
+    if (!colaboradores || relatorios.length === 0 || !divisao) return null
     const { vinculos, motivosPorColaborador } = vinculosRiocardDoRelatorio(relatorios, colaboradores)
-    return montarPedidoRiocard({
-      totais,
+    const r = montarPedidoRiocard({
+      totais: totaisRiocard,
       vinculos,
-      cnpjsPermitidos: relatorios.map((r) => r.cnpj),
+      cnpjsPermitidos: relatorios.map((x) => x.cnpj),
       agora,
       motivosSemVinculo: motivosPorColaborador,
     })
-  }, [colaboradores, relatorios, totais, agora])
+    // Quem só usa o Jaé não tem parte no Riocard: o motivo diz isso em vez de "sem valor".
+    return {
+      ...r,
+      fora: r.fora.map((f) => {
+        const d = divisao.get(f.colaboradorId)
+        return d && d.jaeCentavos > 0 && d.riocardCentavos === 0 ? { ...f, motivo: 'só Jaé: nada a carregar no Riocard (veja a lista do Jaé)' } : f
+      }),
+    }
+  }, [colaboradores, relatorios, totaisRiocard, divisao, agora])
 
-  const conferencia = useMemo(() => (resultado ? conferirIntegridadePedido(totais, resultado) : null), [resultado, totais])
+  const conferencia = useMemo(() => (resultado && divisao ? conferirIntegridadePedido(totais, resultado, divisao) : null), [resultado, totais, divisao])
+  const listaJae = useMemo(
+    () => totais
+      .map((t) => ({ id: t.colaboradorId, nome: t.nome, d: divisao?.get(t.colaboradorId) }))
+      .filter((x) => (x.d?.jaeCentavos ?? 0) > 0)
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+    [totais, divisao],
+  )
   const foraComValor = conferencia?.foraComValor ?? 0
   const hoje = hojeBrasil()
   const podeBaixar = !!resultado && !!conferencia?.ok && resultado.arquivos.length > 0 && (foraComValor === 0 || conferiFora)
@@ -154,6 +194,12 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
           {erro && (
             <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">{erro}</div>
           )}
+          {erroDivisao && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
+              Não consegui separar a parte do Jaé ({erroDivisao}). O arquivo fica bloqueado: sem isso o valor do Jaé iria para o Riocard.
+            </div>
+          )}
+          {!divisao && !erroDivisao && <p className="text-[12px] text-muted-foreground">Separando a parte do Jaé…</p>}
 
           {relatorios.map((r) => (
             <div key={r.cnpj} className="text-[12px] text-muted-foreground" data-testid="relatorio-lido">
@@ -170,7 +216,7 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
             <div className="space-y-3">
               {!conferencia.ok && (
                 <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">
-                  A conferência não fecha: lote {formatarCentavos(conferencia.totalLoteCentavos)} × arquivos {formatarCentavos(conferencia.totalArquivosCentavos)} + fora com valor {formatarCentavos(conferencia.totalForaComValorCentavos)}. O download está bloqueado.
+                  A conferência não fecha: lote {formatarCentavos(conferencia.totalLoteCentavos)} × arquivos {formatarCentavos(conferencia.totalArquivosCentavos)} + fora com valor {formatarCentavos(conferencia.totalForaComValorCentavos)} + Jaé {formatarCentavos(conferencia.totalJaeCentavos)}. O download está bloqueado.
                 </div>
               )}
 
@@ -198,6 +244,27 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
                     )}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="rounded-lg border border-border px-3 py-2" data-testid="carregar-no-jae">
+                <p className="text-[13px] font-semibold">Carregar no Jaé (manual) ({listaJae.length})</p>
+                {listaJae.length > 0 ? (
+                  <>
+                    <p className="text-[12px] text-muted-foreground">
+                      Ônibus municipal do Rio fora de integração. Fica fora do arquivo da Riocard: total de {formatarCentavos(conferencia.totalJaeCentavos)}.
+                    </p>
+                    <ul className="mt-1 max-h-48 space-y-0.5 overflow-y-auto text-[12px] tabular-nums">
+                      {listaJae.map((x) => (
+                        <li key={x.id} className="flex justify-between gap-2">
+                          <span className="font-medium">{x.nome}</span>
+                          <span>Jaé {formatarCentavos(x.d!.jaeCentavos)}{x.d!.riocardCentavos > 0 ? ` · Riocard ${formatarCentavos(x.d!.riocardCentavos)}` : ' · só Jaé'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                ) : (
+                  <p className="mt-1 text-[12px] text-muted-foreground">Ninguém tem parte no Jaé neste lote.</p>
+                )}
               </div>
 
               <div className="rounded-lg border border-border px-3 py-2" data-testid="fora-do-arquivo">
@@ -230,7 +297,7 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
           <ModuleButton
             variant="outline"
             disabled={!resultado || !conferencia?.ok}
-            onClick={() => resultado && baixarExcelConferencia(abasConferenciaPedidoRiocard(totais, resultado), `conferencia-pedido-riocard-${lote.competencia}.xlsx`)}
+            onClick={() => resultado && baixarExcelConferencia(abasConferenciaPedidoRiocard(totais, resultado, divisao ?? undefined), `conferencia-pedido-riocard-${lote.competencia}${parteDoLote(lote) > 1 ? `_parte${parteDoLote(lote)}` : ''}.xlsx`)}
           >
             <FileText className="size-4" />
             Baixar conferência (Excel)

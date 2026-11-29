@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase'
+import { estruturaAusente } from '@/lib/materiais/erros'
 import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 import type { VtCargaLoteRow } from '@/types/vt'
 import {
@@ -53,17 +54,64 @@ export class RepositorioLoteCargaSupabase implements RepositorioSubstituicaoLote
     return data ? loteDeLinha(data as VtCargaLoteRow) : null
   }
 
-  async obterUltimoPorCompetencia(competencia: string): Promise<LoteCargaVT | null> {
-    const { data, error } = await supabase
-      .from('vt_carga_lotes')
-      .select('*')
-      .eq('competencia', competencia)
+  /**
+   * Último lote da competência. Sem `parte`: o da parte mais alta (carga em partes — migration 181);
+   * com `parte`: o dessa parte. Sem a migration 181 a coluna não existe: cai para a leitura antiga.
+   */
+  async obterUltimoPorCompetencia(competencia: string, parte?: number): Promise<LoteCargaVT | null> {
+    let consulta = supabase.from('vt_carga_lotes').select('*').eq('competencia', competencia)
+    if (parte != null) consulta = consulta.eq('parte', parte)
+    const { data, error } = await consulta
+      .order('parte', { ascending: false })
       .order('versao_conteudo', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle()
+    if (error && estruturaAusente(error, true) && parte == null) {
+      const antigo = await supabase
+        .from('vt_carga_lotes')
+        .select('*')
+        .eq('competencia', competencia)
+        .order('versao_conteudo', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      if (antigo.error) throw antigo.error
+      return antigo.data ? loteDeLinha(antigo.data as VtCargaLoteRow) : null
+    }
     if (error) throw error
     return data ? loteDeLinha(data as VtCargaLoteRow) : null
+  }
+
+  /**
+   * Último lote de CADA parte da competência (1ª, 2ª...). `ausente = true` quando a migration 181
+   * ainda não foi aplicada (só existe a 1ª parte, lida pelo caminho antigo).
+   */
+  async listarPartes(competencia: string): Promise<{ partes: LoteCargaVT[]; ausente: boolean }> {
+    const { data, error } = await supabase
+      .from('vt_carga_lotes')
+      .select('*')
+      .eq('competencia', competencia)
+      .order('parte', { ascending: true })
+      .order('versao_conteudo', { ascending: false })
+      .order('created_at', { ascending: false })
+    if (error) {
+      if (estruturaAusente(error, true)) {
+        const unico = await this.obterUltimoPorCompetencia(competencia)
+        return { partes: unico ? [unico] : [], ausente: true }
+      }
+      throw error
+    }
+    const vistas = new Set<number>()
+    const partes: LoteCargaVT[] = []
+    for (const linha of (data ?? []) as VtCargaLoteRow[]) {
+      const lote = loteDeLinha(linha)
+      const n = linha.parte ?? lote.fonte?.parte ?? 1
+      if (vistas.has(n)) continue
+      vistas.add(n)
+      partes.push(lote)
+    }
+    return { partes, ausente: false }
   }
 
   /** Competência do lote mais recente do banco (null = nenhum). Só leitura — para a aba Carga de quem não importou. */

@@ -78,6 +78,8 @@ export function pernaMotorDeItinerario(perna: PernaItinerarioVT): PernaMotorAdap
       secao: perna.secaoDetro ?? null,
       embarqueEm,
       operadora: perna.operadora,
+      municipioOrigem: perna.municipioOrigem,
+      municipioDestino: perna.municipioDestino,
     },
     aviso: [aviso, avisoHorario].filter(Boolean).join(' ') || null,
   }

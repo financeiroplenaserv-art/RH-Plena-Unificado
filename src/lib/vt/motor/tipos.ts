@@ -28,6 +28,9 @@ export interface PernaMotor {
   /** Horário de embarque (validação), ISO 8601 com fuso. */
   embarqueEm?: string | null
   operadora?: string | null
+  /** Município de origem/destino da condução, quando conhecido (alimenta a regra "BUI só entre municípios"). */
+  municipioOrigem?: string | null
+  municipioDestino?: string | null
 }
 
 export interface ItinerarioMotor {
@@ -66,7 +69,15 @@ export interface FatosCartaoMotor {
   motivoTarifaCheia?: string | null
 }
 
+/** Cidades de casa e do posto (texto do cadastro). Null/'desconhecida' = não informada. */
+export interface CidadesViagemMotor {
+  casa: string | null
+  posto: string | null
+}
+
 export interface EntradaDiaMotor {
+  /** Cidades casa/posto: a integração BUI só vale quando a viagem cruza municípios (Lei 5.628/2009). */
+  cidadesViagem?: CidadesViagemMotor | null
   itinerario: ItinerarioMotor
   cartao: FatosCartaoMotor
   /** Data do serviço (YYYY-MM-DD). */
@@ -78,6 +89,8 @@ export interface EntradaSentidoMotor {
   cartao: FatosCartaoMotor
   dataServico: string
   rotulo?: string
+  /** Cidades casa/posto (o cruzamento de município vale nos dois sentidos). */
+  cidadesViagem?: CidadesViagemMotor | null
   /**
    * Viagens pagas em ônibus municipal de Niterói já feitas antes deste sentido,
    * no mesmo dia (limite de 2 por dia com o valor do BUN). calcularDia informa
@@ -127,6 +140,12 @@ export interface ResultadoSentidoMotor {
   explicacao: PassoExplicacao[]
   /** Viagens pagas em ônibus municipal de Niterói neste sentido (integração conta 1). */
   viagensNiteroiPagas: number
+  /**
+   * Parte do valor do sentido que é paga NO JAÉ (ônibus municipal do Rio cobrado
+   * à parte, fora de integração BUI). O resto vai no Riocard. Já está contida em
+   * `valorCentavos` (não é um valor a somar). 0 quando não há perna do Jaé.
+   */
+  valorJaeCentavos: number
   /** Política aplicada neste cálculo. */
   politicaIntegracao: PoliticaIntegracao
   /** true quando a integração foi presumida e a situação na Riocard não é "Ativado". */

@@ -11,6 +11,12 @@ import { RepositorioLoteCargaSupabase } from '@/lib/vt/repositorioLoteSupabase'
 import { selecionarProntosLote } from '@/lib/vt/selecionarProntosLote'
 import { baixarExcelLoteConfirmado } from '@/lib/vt/excelLote'
 import { formatarCentavos } from '@/lib/vt/bilhetes'
+import { Link, useInRouterContext } from 'react-router-dom'
+import {
+  resumoConferenciaCarga,
+  type FiltroConferenciaSeis,
+  type ItemConferenciaCarga,
+} from '@/lib/vt/conferenciaSeis'
 import type { DiaPlanejadoLoteVT } from '@/lib/vt/construirLote'
 import type { VtColaborador, VtDepartamento } from '@/hooks/useVt'
 import { supabase } from '@/lib/supabase'
@@ -24,7 +30,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { VtExclusaoCarga, VtExtraMensal } from '@/types/vt'
 import type { FonteLoteCargaVT, LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 import { avaliarRelatorioNaTela, textoRelatorioMaisAntigo } from '@/lib/vt/relatorioMaisNovo'
-import { formatarDataHora } from '@/lib/utils'
+import { formatarDataHora, removerAcentos } from '@/lib/utils'
 import type { CoberturaMesRelatorio } from '@/lib/vt/gestaoEscalasFlit'
 import { avisoCargaParcial, bannerEstadoLote } from '@/lib/vt/estadoLote'
 import type { EscalaRelatorioVt } from '@/lib/vt/calendarioEscala'
@@ -33,6 +39,7 @@ import { VtEscalaColaboradorDialog } from '@/pages/vt/VtEscalaColaboradorDialog'
 import { VtComunicadosDialog } from '@/pages/vt/VtComunicadosDialog'
 import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
 import { baixarComunicadoPdf } from '@/lib/vt/comunicadoVtPdf'
+import { diasDaParte, juntarCargasDasPartes, parteDoLote, proximaParte, rotuloParte, validarInicioDaParte } from '@/lib/vt/partesLote'
 
 interface VtLoteCargaRealProps {
   /** Competência do relatório importado neste aparelho; null = ninguém importou aqui (vale o último lote do banco). */
@@ -74,6 +81,51 @@ interface VtLoteCargaRealProps {
   onDescartarRelatorio?: () => void
 }
 
+/** Aviso resumido da conferência dos 6% (migration 183): lista só quando se pede ("ver quem"). */
+function ListaConferenciaCarga({
+  titulo,
+  itens,
+  filtro,
+  destaque = false,
+}: {
+  titulo: string
+  itens: ItemConferenciaCarga[]
+  filtro: FiltroConferenciaSeis
+  destaque?: boolean
+}) {
+  const [aberta, setAberta] = useState(false)
+  const dentroDoRouter = useInRouterContext()
+  return (
+    <div
+      role={destaque ? 'alert' : undefined}
+      className={`rounded-lg border px-4 py-3 text-[13px] ${destaque ? 'border-red-200 bg-red-50 text-red-900' : 'border-amber-200 bg-amber-50 text-amber-900'}`}
+    >
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <p className="font-semibold">{titulo}</p>
+        <button type="button" className="text-[12px] underline underline-offset-2" onClick={() => setAberta((v) => !v)}>
+          {aberta ? 'esconder' : 'ver quem'}
+        </button>
+        {dentroDoRouter && (
+          <Link to="/vt" state={{ filtroConferencia: filtro }} className="text-[12px] underline underline-offset-2">
+            abrir na aba Colaboradores
+          </Link>
+        )}
+      </div>
+      {aberta && (
+        <ul className="mt-2 space-y-0.5">
+          {itens.map((i) => (
+            <li key={i.id} className="flex flex-wrap gap-x-3">
+              <span className="font-medium">{i.nome}</span>
+              <span className="text-[12px]">matrícula {i.matricula ?? '—'}</span>
+              <span className="tabular-nums text-[12px]">{i.valorCentavos == null ? '—' : formatarCentavos(i.valorCentavos)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function valor(centavos: number | null) {
   return centavos == null ? '—' : formatarCentavos(centavos)
 }
@@ -100,9 +152,19 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const [extraPessoa, setExtraPessoa] = useState('')
   const [extraValor, setExtraValor] = useState('')
   const [extraMotivo, setExtraMotivo] = useState('')
+  const [extraCartao, setExtraCartao] = useState<'riocard' | 'jae'>('riocard')
   const [extraMensagem, setExtraMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
   const exclusoesMes = useVtExclusoesCarga(competencia || '0000-00', usuarioId)
+  // Carga do mês em PARTES (migration 181; decisão de 29/11/2026): a 2ª parte é um lote separado.
+  const [partes, setPartes] = useState<LoteCargaVT[]>([])
+  const [partesAusente, setPartesAusente] = useState(false)
+  const [parteVista, setParteVista] = useState<number | null>(null)
+  const [inicioNovaParte, setInicioNovaParte] = useState('')
+  const [erroNovaParte, setErroNovaParte] = useState<string | null>(null)
+  const novaParteRef = useRef<{ parte: number; aPartirDe: string } | null>(null)
+  const [tirarAberto, setTirarAberto] = useState(false)
   const [tirarPessoa, setTirarPessoa] = useState<string | null>(null)
+  const [tirarBusca, setTirarBusca] = useState('')
   const [tirarMotivo, setTirarMotivo] = useState('')
   const [tirarErro, setTirarErro] = useState<string | null>(null)
   const [exclusaoMensagem, setExclusaoMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
@@ -116,6 +178,10 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     const porId = new Map(departamentos.map((d) => [d.id, d.nome_curto?.trim() || d.nome?.trim() || d.id]))
     return (id: string) => porId.get(id) ?? id
   }, [departamentos])
+  const resumoSeis = useMemo(
+    () => resumoConferenciaCarga(lote?.totaisPorColaborador ?? [], colaboradores),
+    [lote, colaboradores],
+  )
   const [sentidoNome, setSentidoNome] = useState<SentidoNome>('asc')
   const totaisOrdenados = useMemo(
     () => ordenarPorNome(lote?.totaisPorColaborador ?? [], (t) => nomes.get(t.colaboradorId) ?? t.colaboradorId, sentidoNome),
@@ -139,9 +205,25 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   useEffect(() => {
     if (!competencia) return
     let ativo = true
-    void carregar(competencia).then(() => { if (ativo) setCompetenciaCarregada(competencia) })
+    void carregar(competencia, parteVista ?? undefined).then(() => { if (ativo) setCompetenciaCarregada(competencia) })
     return () => { ativo = false }
-  }, [carregar, competencia])
+  }, [carregar, competencia, parteVista])
+
+  // Última versão de cada parte da competência (para o card "Partes do mês" e a próxima parte).
+  useEffect(() => {
+    if (!competencia) return
+    let ativo = true
+    repositorio
+      .listarPartes(competencia)
+      .then((r) => { if (ativo) { setPartes(r.partes); setPartesAusente(r.ausente) } })
+      .catch(() => { /* informativo: sem isso a aba segue funcionando só com a parte que carregou */ })
+    return () => { ativo = false }
+  }, [competencia, repositorio, lote?.id, lote?.status, lote?.versaoConteudo])
+
+  const proxima = useMemo(() => proximaParte(partes), [partes])
+  useEffect(() => {
+    if (proxima) setInicioNovaParte((atual) => (atual && atual > proxima.ultimoDiaCoberto ? atual : proxima.aPartirDeSugerido))
+  }, [proxima])
 
   // Fechamento do mês anterior → ajuste desta carga (faltou: desconta; trabalhou fora: credita).
   // Erro de leitura aborta: nunca calcular com ajuste 0 fingindo que não há fechamento.
@@ -169,11 +251,18 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
         const dep = departamentos.find((d) => d.id === id)
         return dep?.nome_curto?.trim() || dep?.nome?.trim() || id
       }
-      const linhas = cargasDoLoteConfirmado(
-        confirmado,
-        nomePosto,
-        usuarioId,
-        confirmado.confirmacao?.confirmadaEm ?? new Date().toISOString(),
+      // Sempre grava a soma de TODAS as partes confirmadas da competência (idempotente): a 2ª parte
+      // junta dias/postos e valores à linha da 1ª, nunca soma sobre o que já está no banco.
+      let confirmadasDaCompetencia: LoteCargaVT[] = [confirmado]
+      try {
+        const todas = await repositorio.listarPartes(confirmado.competencia)
+        const outras = todas.partes.filter((p) => p.status === 'confirmado' && p.id !== confirmado.id)
+        confirmadasDaCompetencia = [confirmado, ...outras]
+      } catch { /* sem a lista, grava só a parte aberta (comportamento antigo) */ }
+      const linhas = juntarCargasDasPartes(
+        confirmadasDaCompetencia.map((p) =>
+          cargasDoLoteConfirmado(p, nomePosto, usuarioId, p.confirmacao?.confirmadaEm ?? new Date().toISOString()),
+        ),
       )
       let gravadas = 0
       for (let i = 0; i < linhas.length; i += 200) {
@@ -253,14 +342,22 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     try {
       const { pode, fresco } = await verificarRelatorioNoBanco()
       if (!pode) return 'bloqueado'
+      // Parte do mês: rascunho aberto mantém a sua; senão vale a parte pedida em "Montar 2ª parte".
+      const emRascunho = lote?.status === 'rascunho'
+      const alvo = emRascunho
+        ? { parte: parteDoLote(lote!), aPartirDe: lote!.fonte.aPartirDe ?? null }
+        : novaParteRef.current ?? { parte: 1, aPartirDe: null }
+      if (!emRascunho && lote && !novaParteRef.current) return 'bloqueado'
+      const diasDaCarga = diasDaParte(dias, alvo.aPartirDe)
       // Erro de leitura dos extras aborta: nunca calcular sem o extra fingindo que ele não existe.
       if (extrasMes.erroLeitura) throw new Error(extrasMes.erroLeitura)
       // Idem para quem foi tirado da carga: sem saber, a pessoa tirada voltaria ao lote em silêncio.
       if (exclusoesMes.erroLeitura) throw new Error(exclusoesMes.erroLeitura)
-      const ajustesFechamento = await lerAjustesAnteriores()
+      // Fechamento do mês anterior e extra do mês entram SÓ na 1ª parte (já foram pagos nela).
+      const ajustesFechamento = alvo.parte > 1 ? [] : await lerAjustesAnteriores()
       const dominio = await carregarDominioLote()
       const selecao = selecionarProntosLote({
-        dias,
+        dias: diasDaCarga,
         colaboradorIds: removerExcluidosDaCarga(optantesIds, exclusoesDoMes),
         ...dominio,
       })
@@ -269,15 +366,16 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       const prontos = new Set(selecao.colaboradorIds)
       const ajustesAnteriores = [
         ...ajustesFechamento,
-        ...ajustesDosExtrasMensais(extrasDoMes.filter((e) => prontos.has(e.colaborador_id)), new Date().toISOString()),
+        ...(alvo.parte > 1 ? [] : ajustesDosExtrasMensais(extrasDoMes.filter((e) => prontos.has(e.colaborador_id)), new Date().toISOString())),
       ]
       const conteudoHash = await sha256Hex(jsonCanonico({
         competencia,
         dias: selecao.dias,
         colaboradorIds: selecao.colaboradorIds,
+        ...(alvo.parte > 1 ? { parte: alvo.parte } : {}),
       }))
       await construir({
-        id: lote?.id ?? crypto.randomUUID(),
+        id: emRascunho ? lote!.id : crypto.randomUUID(),
         competencia,
         versaoCalculo: '4.0.0-vertical',
         versaoRegras: { fluxo: 'vertical-1' },
@@ -289,16 +387,19 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           // do lote do banco quando é o mesmo relatório; sem lote, vale agora.
           importadoEm: importadoEm ?? fresco?.fonte.importadoEm ?? new Date().toISOString(),
           ...(relatorioHash ? { relatorioHash } : {}),
+          ...(alvo.parte > 1 ? { parte: alvo.parte, aPartirDe: alvo.aPartirDe ?? undefined } : {}),
         },
         dias: selecao.dias,
         colaboradorIds: selecao.colaboradorIds,
         ...dominio,
         ajustesAnteriores,
       })
+      if (alvo.parte > 1) setParteVista(alvo.parte)
     } catch (erro) {
       setSituacaoFechamento({ ok: false, texto: erro instanceof Error ? erro.message : 'Erro ao construir o rascunho.' })
     } finally {
       construindoRef.current = false
+      novaParteRef.current = null
       setConstruindo(false)
     }
     return 'rodou'
@@ -326,6 +427,8 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
         usuarioId,
         porColaborador: escala.porColaborador,
         importadoEm,
+        // Relatório que não começa no dia 1 (ex.: 2ª parte, 16 a 31): preserva as marcas dos dias anteriores.
+        manterDiasAntesDe: cobertura?.primeiro && cobertura.primeiro > `${escala.competencia}-01` ? cobertura.primeiro : null,
       })
       setAvisoEscala(null)
     } catch (erro) {
@@ -407,10 +510,11 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       setExtraMensagem({ ok: false, texto: validado.erro })
       return
     }
-    await aplicarExtra(() => extrasMes.salvar(extraPessoa, validado.extra.valorCentavos, validado.extra.motivo), 'Extra gravado.')
+    await aplicarExtra(() => extrasMes.salvar(extraPessoa, validado.extra.valorCentavos, validado.extra.motivo, extraCartao), 'Extra gravado.')
     setExtraPessoa('')
     setExtraValor('')
     setExtraMotivo('')
+    setExtraCartao('riocard')
   }
 
   const removerExtra = async (id: string) => {
@@ -421,11 +525,40 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     setExtraPessoa(e.colaborador_id)
     setExtraValor(centavosParaCampo(e.valor_centavos))
     setExtraMotivo(e.motivo)
+    setExtraCartao(e.cartao === 'jae' ? 'jae' : 'riocard')
     setExtraMensagem(null)
   }
 
-  const abrirTirar = (colaboradorId: string) => {
-    setTirarPessoa(colaboradorId)
+  const montarProximaParte = async () => {
+    if (!proxima) return
+    setErroNovaParte(null)
+    const valida = validarInicioDaParte(inicioNovaParte, competencia, proxima.ultimoDiaCoberto)
+    if (valida.ok === false) {
+      setErroNovaParte(valida.erro)
+      return
+    }
+    if (!competenciaImportada || competenciaImportada !== competencia || diasDaParte(dias, inicioNovaParte).length === 0) {
+      setErroNovaParte('Importe o relatório "Gestão de escalas" que traz os dias a partir dessa data.')
+      return
+    }
+    novaParteRef.current = { parte: proxima.parte, aPartirDe: inicioNovaParte }
+    const r = await construirLote()
+    if (r === 'bloqueado') setErroNovaParte('Não montei a parte: o relatório desta tela é mais antigo que o do banco.')
+  }
+
+  const candidatosTirar = useMemo(() => {
+    const q = removerAcentos(tirarBusca).toLowerCase().trim()
+    return (lote?.totaisPorColaborador ?? [])
+      .map((t) => ({ id: t.colaboradorId, nome: nomes.get(t.colaboradorId) ?? t.colaboradorId }))
+      .filter((c) => !q || removerAcentos(c.nome).toLowerCase().includes(q))
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+      .slice(0, 50)
+  }, [lote, nomes, tirarBusca])
+
+  const abrirTirar = () => {
+    setTirarAberto(true)
+    setTirarPessoa(null)
+    setTirarBusca('')
     setTirarMotivo('')
     setTirarErro(null)
   }
@@ -451,13 +584,17 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   }
 
   const confirmarTirar = async () => {
-    if (!tirarPessoa) return
+    if (!tirarPessoa) {
+      setTirarErro('Escolha a pessoa.')
+      return
+    }
     const validado = validarExclusaoCarga(tirarMotivo)
     if (validado.ok === false) {
       setTirarErro(validado.erro)
       return
     }
     const id = tirarPessoa
+    setTirarAberto(false)
     setTirarPessoa(null)
     await aplicarExclusao(() => exclusoesMes.tirar(id, validado.motivo), `${nomes.get(id) ?? 'Pessoa'} foi tirada desta carga.`)
   }
@@ -556,6 +693,68 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
         {avisoParcial && lote?.status !== 'confirmado' && (
           <div role="alert" data-testid="aviso-parcial" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900">
             {avisoParcial}
+          </div>
+        )}
+
+        {competencia && (partes.length > 1 || (proxima && podeGerenciar)) && (
+          <div className="space-y-2 rounded-lg border border-border px-4 py-3" data-testid="partes-do-mes">
+            <p className="text-[13px] font-semibold">Partes de {competencia}</p>
+            <div className="flex flex-wrap gap-2">
+              {partes.map((p) => {
+                const n = parteDoLote(p)
+                const ativa = lote ? parteDoLote(lote) === n : false
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    aria-pressed={ativa}
+                    onClick={() => setParteVista(n)}
+                    className={`rounded-md border px-3 py-1.5 text-left text-[12px] ${ativa ? 'border-primary bg-primary/10 font-semibold' : 'border-border hover:bg-accent/40'}`}
+                  >
+                    {rotuloParte(p)} · {p.status === 'confirmado' ? 'confirmada' : 'rascunho'}
+                  </button>
+                )
+              })}
+            </div>
+            {partesAusente && proxima && (
+              <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
+                Falta aplicar a migration 181 (carga do mês em partes). Sem ela só existe uma parte por mês; o resto da Carga funciona normalmente.
+              </div>
+            )}
+            {!partesAusente && proxima && podeGerenciar && (
+              <div className="space-y-2 border-t border-border pt-2">
+                <p className="text-[12px] text-muted-foreground">
+                  A parte confirmada vai até {proxima.ultimoDiaCoberto.split('-').reverse().join('/')}. A {proxima.parte}ª parte é um lote separado com os dias seguintes; o ajuste do fechamento e o extra do mês NÃO se repetem nela. Importe antes o relatório "Gestão de escalas" com esses dias.
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="text-[12px] font-medium" htmlFor="inicio-nova-parte">
+                    A {proxima.parte}ª parte começa em
+                    <input
+                      id="inicio-nova-parte"
+                      type="date"
+                      className="ml-2 h-9 rounded-md border border-border bg-background px-2 text-sm"
+                      value={inicioNovaParte}
+                      min={proxima.aPartirDeSugerido}
+                      onChange={(ev) => setInicioNovaParte(ev.target.value)}
+                    />
+                  </label>
+                  <ModuleButton size="sm" disabled={loading || construindo || dias.length === 0} onClick={() => void montarProximaParte()}>
+                    Montar {proxima.parte}ª parte
+                  </ModuleButton>
+                </div>
+                {erroNovaParte && <p role="alert" className="text-[13px] text-red-800">{erroNovaParte}</p>}
+              </div>
+            )}
+          </div>
+        )}
+        {lote && parteDoLote(lote) > 1 && (
+          <div data-testid="titulo-parte" className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-[13px] text-blue-900">
+            <p className="font-semibold">{competencia} — {rotuloParte(lote)}</p>
+            <p className="mt-1">
+              {partes.some((p) => parteDoLote(p) < parteDoLote(lote) && p.status === 'confirmado')
+                ? 'A parte anterior já está confirmada. Esta carga tem só os dias seguintes, sem o ajuste do fechamento nem o extra do mês.'
+                : 'Esta carga tem só os dias seguintes à parte anterior.'}
+            </p>
           </div>
         )}
 
@@ -659,11 +858,31 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           </div>
         )}
 
+        {resumoSeis.disponivel && (resumoSeis.semConferencia.length > 0 || resumoSeis.conferidasSemSeis.length > 0) && (
+          <div className="space-y-2" data-testid="aviso-conferencia-seis">
+            {resumoSeis.conferidasSemSeis.length > 0 && (
+              <ListaConferenciaCarga
+                destaque
+                titulo={`${resumoSeis.conferidasSemSeis.length} ${resumoSeis.conferidasSemSeis.length === 1 ? 'pessoa na carga conferida SEM 6%' : 'pessoas na carga conferidas SEM 6%'} (não deveriam receber)`}
+                itens={resumoSeis.conferidasSemSeis}
+                filtro="sem_seis"
+              />
+            )}
+            {resumoSeis.semConferencia.length > 0 && (
+              <ListaConferenciaCarga
+                titulo={`${resumoSeis.semConferencia.length} ${resumoSeis.semConferencia.length === 1 ? 'pessoa na carga sem conferência' : 'pessoas na carga sem conferência'} dos 6% no Alterdata`}
+                itens={resumoSeis.semConferencia}
+                filtro="sem_conferencia"
+              />
+            )}
+          </div>
+        )}
+
         <div className="space-y-3 rounded-lg border border-border px-4 py-3" data-testid="extras-mes">
           <div>
             <p className="text-[13px] font-semibold">Extra no mês (R$)</p>
             <p className="text-[12px] text-muted-foreground">
-              Valor TOTAL do mês (não por dia), com motivo, só para {competencia}. No mês seguinte começa vazio. Não é descontado nem creditado pelo Fechamento.
+              Valor TOTAL do mês (não por dia), com motivo, só para {competencia}. No mês seguinte começa vazio. Não é descontado nem creditado pelo Fechamento. {extrasMes.colunaCartao ? 'Escolha onde é carregado: Riocard (padrão) ou Jaé (deslocamentos entre contratos durante o dia).' : ''}
             </p>
           </div>
           {extrasMes.ausente && (
@@ -682,6 +901,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                   <li key={e.id} className="flex flex-wrap items-center gap-2">
                     <span className="font-medium">{nomes.get(e.colaborador_id) ?? e.colaborador_id}</span>
                     <span className="tabular-nums">{formatarCentavos(e.valor_centavos)}</span>
+                    {e.cartao === 'jae' && <span className="rounded bg-violet-100 px-1.5 text-[11px] font-semibold text-violet-800">Pago no Jaé</span>}
                     <span className="text-muted-foreground">— {e.motivo}</span>
                     {!noLote && exclusoesMes.exclusoes.some((x) => x.colaborador_id === e.colaborador_id) && (
                       <span className="text-amber-700">(pessoa tirada desta carga: o extra não entra)</span>
@@ -699,7 +919,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             </ul>
           )}
           {podeGerenciar && !extrasMes.ausente && !lancamentoTravado && (
-            <div className="grid gap-2 md:grid-cols-[2fr_1fr_3fr_auto]">
+            <div className={`grid gap-2 ${extrasMes.colunaCartao ? 'md:grid-cols-[2fr_1fr_1fr_3fr_auto]' : 'md:grid-cols-[2fr_1fr_3fr_auto]'}`}>
               <select
                 aria-label="Pessoa do extra"
                 className="h-9 rounded-md border border-border bg-background px-2 text-sm"
@@ -719,6 +939,17 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                 value={extraValor}
                 onChange={(ev) => setExtraValor(ev.target.value)}
               />
+              {extrasMes.colunaCartao && (
+                <select
+                  aria-label="Extra pago em"
+                  className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+                  value={extraCartao}
+                  onChange={(ev) => setExtraCartao(ev.target.value === 'jae' ? 'jae' : 'riocard')}
+                >
+                  <option value="riocard">Pago em: Riocard</option>
+                  <option value="jae">Pago em: Jaé</option>
+                </select>
+              )}
               <input
                 aria-label="Motivo do extra"
                 className="h-9 rounded-md border border-border bg-background px-2 text-sm"
@@ -740,11 +971,18 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
         </div>
 
         <div className="space-y-2 rounded-lg border border-border px-4 py-3" data-testid="tiradas-carga">
-          <div>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
             <p className="text-[13px] font-semibold">Tiradas desta carga</p>
             <p className="text-[12px] text-muted-foreground">
               Pessoa tirada só de {competencia || '—'} (ex.: já recebeu, vai sair). Sai do lote, do Excel, do Arquivo Riocard e do Fechamento; no mês seguinte volta ao normal.
             </p>
+            </div>
+            {podeGerenciar && !lancamentoTravado && !exclusoesMes.ausente && lote && (
+              <button type="button" className="whitespace-nowrap text-[12px] text-red-700 underline" disabled={exclusoesMes.salvando} onClick={abrirTirar}>
+                Tirar alguém desta carga
+              </button>
+            )}
           </div>
           {exclusoesMes.ausente && (
             <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
@@ -835,7 +1073,6 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                     <th className="px-4 py-2.5 text-right">Ajuste</th>
                     <th className="px-4 py-2.5 text-right">Extra no mês</th>
                     <th className="px-4 py-2.5 text-right">Valor final</th>
-                    {podeGerenciar && !lancamentoTravado && !exclusoesMes.ausente && <th className="px-4 py-2.5"><span className="sr-only">Ações</span></th>}
                     {lote.status === 'confirmado' && <th className="px-4 py-2.5"><span className="sr-only">Comunicado</span></th>}
                   </tr>
                 </thead>
@@ -860,24 +1097,14 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                       <td className="px-4 py-2.5 text-right tabular-nums">{formatarCentavos(total.ajusteCentavos - (total.extraMensalCentavos ?? 0))}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums" title={total.extraMensalMotivo}>
                         {total.extraMensalCentavos ? formatarCentavos(total.extraMensalCentavos) : '—'}
+                        {(total.extraMensalJaeCentavos ?? 0) > 0 && (
+                          <span className="block text-[11px] text-violet-700">pago no Jaé</span>
+                        )}
                         {total.extraMensalCentavos && total.necessidadeCentavos === 0 && (
                           <span className="block text-[11px] text-amber-700">só extra, sem dias de trabalho</span>
                         )}
                       </td>
                       <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{valor(total.valorCentavos)}</td>
-                      {podeGerenciar && !lancamentoTravado && !exclusoesMes.ausente && (
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            type="button"
-                            className="whitespace-nowrap text-[12px] text-red-700 underline"
-                            aria-label={`Tirar ${nomes.get(total.colaboradorId) ?? total.colaboradorId} desta carga`}
-                            disabled={exclusoesMes.salvando}
-                            onClick={() => abrirTirar(total.colaboradorId)}
-                          >
-                            Tirar desta carga
-                          </button>
-                        </td>
-                      )}
                       {lote.status === 'confirmado' && (
                         <td className="px-4 py-2.5 text-right">
                           <button
@@ -916,14 +1143,41 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           />
         )
       })()}
-      <Dialog open={tirarPessoa != null} onOpenChange={(aberto) => { if (!aberto) setTirarPessoa(null) }}>
+      <Dialog open={tirarAberto} onOpenChange={(aberto) => { if (!aberto) { setTirarAberto(false); setTirarPessoa(null) } }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Tirar {tirarPessoa ? nomes.get(tirarPessoa) ?? tirarPessoa : ''} desta carga</DialogTitle>
+            <DialogTitle>Tirar alguém desta carga</DialogTitle>
             <DialogDescription>
               Só vale para {competencia}. A pessoa sai do lote, do Excel, do Arquivo Riocard e do Fechamento deste mês, e o extra do mês dela também não entra. O motivo e quem tirou ficam registrados.
             </DialogDescription>
           </DialogHeader>
+          {tirarPessoa ? (
+            <p className="text-[13px]">
+              Pessoa: <strong>{nomes.get(tirarPessoa) ?? tirarPessoa}</strong>{' '}
+              <button type="button" className="text-primary underline" onClick={() => setTirarPessoa(null)}>trocar</button>
+            </p>
+          ) : (
+            <div className="space-y-2">
+              <label className="block text-[13px] font-medium" htmlFor="busca-tirar-carga">Pessoa do lote</label>
+              <input
+                id="busca-tirar-carga"
+                className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+                placeholder="Digite parte do nome"
+                value={tirarBusca}
+                onChange={(ev) => setTirarBusca(ev.target.value)}
+              />
+              <ul className="max-h-48 overflow-y-auto rounded-md border border-border text-[13px]">
+                {candidatosTirar.length === 0 && <li className="px-2 py-1.5 text-muted-foreground">Ninguém encontrado no lote.</li>}
+                {candidatosTirar.map((c) => (
+                  <li key={c.id}>
+                    <button type="button" className="w-full px-2 py-1.5 text-left hover:bg-accent/40" onClick={() => { setTirarPessoa(c.id); setTirarErro(null) }}>
+                      {c.nome}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <label className="block text-[13px] font-medium" htmlFor="motivo-tirar-carga">Motivo (obrigatório)</label>
           <input
             id="motivo-tirar-carga"
@@ -934,7 +1188,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           />
           {tirarErro && <p role="alert" className="text-[13px] text-red-800">{tirarErro}</p>}
           <DialogFooter>
-            <ModuleButton size="sm" variant="outline" onClick={() => setTirarPessoa(null)}>Cancelar</ModuleButton>
+            <ModuleButton size="sm" variant="outline" onClick={() => setTirarAberto(false)}>Cancelar</ModuleButton>
             <ModuleButton size="sm" onClick={() => void confirmarTirar()}>Tirar da carga</ModuleButton>
           </DialogFooter>
         </DialogContent>

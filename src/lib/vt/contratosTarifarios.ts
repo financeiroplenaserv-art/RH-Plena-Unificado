@@ -105,6 +105,12 @@ export interface CalculoMotorItinerarioVT {
    * "Rotas a confirmar" avisar quando o cadastro mudar de endereço. Ausente em evidências antigas.
    */
   enderecoCasa?: string
+  /**
+   * Cidades de casa e do posto usadas no cálculo (29/11/2026): o BUI só vale quando a viagem cruza
+   * municípios (Lei 5.628/2009). Ausente em evidências anteriores (o recálculo então só usa os
+   * municípios das conduções).
+   */
+  cidadesViagem?: { casa: string | null; posto: string | null }
 }
 
 export interface HorarioReferenciaVT {

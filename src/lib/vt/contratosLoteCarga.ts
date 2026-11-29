@@ -8,6 +8,13 @@ export interface FonteLoteCargaVT {
   importadoEm: string
   /** SHA-256 do relatório parseado (28/11/2026) — identifica "o mesmo relatório". Fora do hash do lote. */
   relatorioHash?: string
+  /**
+   * Parte do mês (migration 181; ausente = 1). Dezembro/2026 foi pedido em duas partes: a 2ª é um
+   * lote separado com os dias SEGUINTES ao fim da 1ª. Fora do hash do lote (os dias já o mudam).
+   */
+  parte?: number
+  /** Primeiro dia (AAAA-MM-DD) coberto por esta parte; ausente na parte 1 (começa no início do relatório). */
+  aPartirDe?: string
 }
 
 export interface PendenciaLoteCargaVT {
@@ -63,6 +70,11 @@ export interface TotalColaboradorLoteCargaVT {
    */
   extraMensalCentavos?: number
   extraMensalMotivo?: string
+  /**
+   * Parte do extra do mês que a gestora marcou para pagar no JAÉ (29/11/2026, migration 182). Só existe
+   * quando há extra Jaé (o hash dos lotes sem extra Jaé não muda). Já está contida em `extraMensalCentavos`.
+   */
+  extraMensalJaeCentavos?: number
 }
 
 export interface LoteCargaVT {
@@ -105,6 +117,8 @@ export interface LancamentoAjusteVT {
   tipo: 'debito' | 'credito' | 'pendencia'
   /** Ausente = fechamento do mês anterior. 'extra_mensal' = "Extra no mês (R$)" lançado à mão (sem datas). */
   origem?: 'fechamento' | 'extra_mensal'
+  /** Só no extra do mês: 'jae' = carregado no Jaé (ausente = Riocard). */
+  cartaoDestino?: 'jae'
   valorCentavos: number | null
   evidencia: string
   criadoPor: string

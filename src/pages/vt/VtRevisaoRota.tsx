@@ -472,7 +472,7 @@ function alternativasDoSentido(
     const alternativa = (removidas[`${sentido}:${original.id}`] ?? [])
       .reduce<AlternativaRotaGoogleVT>((atual, sequencia) => removerPernaAlternativa(atual, sequencia), original)
     const corrigida = aplicarTipos(alternativa, sentido, tipos, tiposHerdados, municipios)
-    return calcularAlternativaSentido(aplicarSecoes(corrigida, sentido, secoes, herdadas), contexto.cartao, dataServico)
+    return calcularAlternativaSentido(aplicarSecoes(corrigida, sentido, secoes, herdadas), contexto.cartao, dataServico, { casa: contexto.municipioOrigem, posto: contexto.municipioDestino })
   }))
   // Alternativas com linha D proibida (24/11/2026) vão para o fim da lista, preservando a ordem de custo.
   const proibida = (x: AlternativaComMotor) => linhasDProibidas(contexto.municipioOrigem, contexto.municipioDestino, x.alternativa.itinerario.pernas).length > 0
@@ -605,8 +605,8 @@ export function VtRevisaoRota({ contextoReal }: VtRevisaoRotaProps) {
   const ida = manual ? manual.ida : idaGoogle
   const volta = manual ? manual.volta : voltaGoogle
   const dia = useMemo(
-    () => (ida && volta ? calcularDiaIdaVolta(ida.alternativa, volta.alternativa, contextoReal.cartao, dataServico) : null),
-    [ida, volta, contextoReal.cartao, dataServico],
+    () => (ida && volta ? calcularDiaIdaVolta(ida.alternativa, volta.alternativa, contextoReal.cartao, dataServico, { casa: contextoReal.municipioOrigem, posto: contextoReal.municipioDestino }) : null),
+    [ida, volta, contextoReal.cartao, dataServico, contextoReal.municipioOrigem, contextoReal.municipioDestino],
   )
 
   // Volta igual à ida por padrão: enquanto a pessoa não escolheu a volta na mão, ela acompanha a ida.
@@ -762,7 +762,7 @@ export function VtRevisaoRota({ contextoReal }: VtRevisaoRotaProps) {
     setSalvando(true)
     setErroPersistencia(null)
     try {
-      const combinada = combinarIdaVolta(ida.alternativa, volta.alternativa, dia, contextoReal.cartao, dataServico, horarioReferencia, contextoReal.origem)
+      const combinada = combinarIdaVolta(ida.alternativa, volta.alternativa, dia, contextoReal.cartao, dataServico, horarioReferencia, contextoReal.origem, { casa: contextoReal.municipioOrigem, posto: contextoReal.municipioDestino })
       const resultado = await repositorio.salvarEscolhaComRevisao({
         decisaoId: decisaoRealId,
         colaboradorId: contextoReal.colaboradorId,

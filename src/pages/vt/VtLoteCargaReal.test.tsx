@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { VtLoteCargaReal } from '@/pages/vt/VtLoteCargaReal'
 import type { VtColaborador } from '@/hooks/useVt'
 import type { ComponenteDecisaoTrajetoVT, DecisaoTrajetoVT, VersaoPrecoPacoteVT } from '@/lib/vt/contratosTarifarios'
@@ -55,7 +55,7 @@ vi.mock('@/lib/supabase', () => {
     let linhas: Record<string, unknown>[] = []
     let apagarId: unknown = null
     let apagando = false
-    for (const m of ['select', 'in']) q[m] = () => q
+    for (const m of ['select', 'in', 'limit']) q[m] = () => q
     q.eq = (coluna: string, valor: unknown) => {
       if (coluna === 'id') apagarId = valor
       return q
@@ -228,6 +228,34 @@ describe('vertical real do lote', () => {
     expect(await screen.findByText('só extra, sem dias de trabalho')).toBeInTheDocument()
   })
 
+  it('extra pago no Jaé: seletor "Pago em" grava cartao = jae e o lote mostra "pago no Jaé"', async () => {
+    banco.extras.length = 0
+    render(
+      <VtLoteCargaReal
+        competencia="2026-11"
+        dias={[{ colaboradorId: 'pessoa-1', departamentoId: 'posto-1', data: '2026-11-10', origemDia: 'escala' }]}
+        colaboradores={COLABORADORES}
+        nomeArquivo="escalas.xlsx"
+        departamentos={[]}
+        usuarioId="usuario-1"
+        podeGerenciar
+      />,
+    )
+    const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
+    await waitFor(() => expect(botaoConstruir).toBeEnabled())
+    fireEvent.click(botaoConstruir)
+    await screen.findByText('rascunho')
+
+    fireEvent.change(await screen.findByLabelText('Extra pago em'), { target: { value: 'jae' } })
+    fireEvent.change(screen.getByLabelText('Pessoa do extra'), { target: { value: 'pessoa-sem-dias' } })
+    fireEvent.change(screen.getByLabelText('Extra no mês (R$)'), { target: { value: '12,00' } })
+    fireEvent.change(screen.getByLabelText('Motivo do extra'), { target: { value: 'Deslocamentos entre contratos' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Gravar extra' }))
+    await screen.findByText(/Extra gravado\./)
+    expect(banco.extras[0]).toMatchObject({ valor_centavos: 1200, cartao: 'jae' })
+    expect((await screen.findAllByText(/pago no Jaé/i)).length).toBeGreaterThan(0)
+  })
+
   describe('tirar desta carga', () => {
     const propsBase = {
       competencia: '2026-11',
@@ -250,7 +278,9 @@ describe('vertical real do lote', () => {
       await screen.findByText('rascunho')
       expect(await screen.findByLabelText('Ver a escala de Pessoa Sem Dias')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Tirar Pessoa Sem Dias desta carga' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Tirar alguém desta carga' }))
+      fireEvent.change(screen.getByLabelText('Pessoa do lote'), { target: { value: 'sem dias' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Pessoa Sem Dias' }))
       fireEvent.click(screen.getByRole('button', { name: 'Tirar da carga' }))
       expect(await screen.findByText('O motivo é obrigatório.')).toBeInTheDocument()
       expect(banco.exclusoes).toHaveLength(0)
@@ -293,13 +323,13 @@ describe('vertical real do lote', () => {
       await waitFor(() => expect(botaoConstruir).toBeEnabled())
       fireEvent.click(botaoConstruir)
       await screen.findByText('rascunho')
-      expect(screen.queryByRole('button', { name: /desta carga$/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Tirar alguém desta carga' })).not.toBeInTheDocument()
 
       rerender(<VtLoteCargaReal {...propsBase} podeGerenciar />)
-      expect(await screen.findByRole('button', { name: 'Tirar Pessoa Trabalhou desta carga' })).toBeInTheDocument()
+      expect(await screen.findByRole('button', { name: 'Tirar alguém desta carga' })).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Confirmar lote' }))
       await screen.findByText('confirmado')
-      expect(screen.queryByRole('button', { name: /desta carga$/ })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Tirar alguém desta carga' })).not.toBeInTheDocument()
     })
 
     it('sem a migration 180 mostra o aviso e o resto da Carga funciona', async () => {
@@ -307,14 +337,65 @@ describe('vertical real do lote', () => {
       try {
         render(<VtLoteCargaReal {...propsBase} podeGerenciar />)
         expect(await screen.findByText(/Falta aplicar a migration 180/)).toBeInTheDocument()
-        const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
+        // O salvamento automático pode já ter construído o rascunho (o botão vira "Recalcular").
+        const botaoConstruir = await screen.findByRole('button', { name: /(Construir|Recalcular) rascunho/ })
         await waitFor(() => expect(botaoConstruir).toBeEnabled())
-        fireEvent.click(botaoConstruir)
+        if (/Construir/.test(botaoConstruir.textContent ?? '')) fireEvent.click(botaoConstruir)
         expect(await screen.findByText('rascunho')).toBeInTheDocument()
-        expect(screen.queryByRole('button', { name: /desta carga$/ })).not.toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: 'Tirar alguém desta carga' })).not.toBeInTheDocument()
       } finally {
         banco.exclusoesAusente = false
       }
+    })
+  })
+
+  describe('carga do mês em partes (migration 181)', () => {
+    const base = {
+      competencia: '2026-12',
+      colaboradores: COLABORADORES,
+      nomeArquivo: 'escalas.xlsx',
+      departamentos: [],
+      usuarioId: 'usuario-1',
+    }
+    const dia = (data: string) => ({ colaboradorId: 'pessoa-1', departamentoId: 'posto-1', data, origemDia: 'escala' as const })
+
+    it('1ª parte confirmada; a 2ª nasce como lote separado só com os dias seguintes', async () => {
+      banco.exclusoes.length = 0
+      banco.extras.length = 0
+      // Sem `podeGerenciar` no 1º passo: sem o salvamento automático (que corre com o clique).
+      const { rerender } = render(<VtLoteCargaReal {...base} dias={[dia('2026-12-10'), dia('2026-12-15')]} />)
+      const construir = screen.getByRole('button', { name: 'Construir rascunho' })
+      await waitFor(() => expect(construir).toBeEnabled())
+      fireEvent.click(construir)
+      await screen.findByText('rascunho')
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirmar lote' }))
+      await screen.findByText('confirmado')
+
+      // Relatório novo com o mês todo: aparece o painel da próxima parte, já com o dia seguinte sugerido.
+      rerender(<VtLoteCargaReal {...base} podeGerenciar dias={[dia('2026-12-10'), dia('2026-12-15'), dia('2026-12-17'), dia('2026-12-30')]} />)
+      const inicio = (await screen.findByLabelText(/A 2ª parte começa em/)) as HTMLInputElement
+      await waitFor(() => expect(inicio.value).toBe('2026-12-16'))
+
+      // Início que repetiria dias já pagos é recusado.
+      fireEvent.change(inicio, { target: { value: '2026-12-15' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Montar 2ª parte' }))
+      expect(await screen.findByText(/dia seria pago duas vezes/)).toBeInTheDocument()
+
+      fireEvent.change(inicio, { target: { value: '2026-12-16' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Montar 2ª parte' }))
+      const titulo = await screen.findByTestId('titulo-parte')
+      expect(titulo).toHaveTextContent('2ª parte (16/12 a 30/12)')
+      expect(titulo).toHaveTextContent('A parte anterior já está confirmada')
+      // Só os 2 dias novos (17 e 30) viraram linhas: 2 × R$ 10,00 = R$ 20,00 (a 1ª parte segue intacta).
+      expect(await screen.findByText(/2 dia\(s\)/)).toBeInTheDocument()
+      const partes = screen.getByTestId('partes-do-mes')
+      expect(within(partes).getByText(/1ª parte \(10\/12 a 15\/12\) · confirmada/)).toBeInTheDocument()
+      expect(within(partes).getByText(/2ª parte \(16\/12 a 30\/12\) · rascunho/)).toBeInTheDocument()
+
+      // Dá para voltar a ver a 1ª parte.
+      fireEvent.click(within(partes).getByText(/1ª parte/))
+      await waitFor(() => expect(screen.queryByTestId('titulo-parte')).not.toBeInTheDocument())
+      expect(await screen.findByText('confirmado')).toBeInTheDocument()
     })
   })
 
@@ -502,5 +583,52 @@ describe('vertical real do lote', () => {
     expect(await screen.findByTestId('aviso-escala')).toHaveTextContent('Falta aplicar a migration 178')
     expect(await screen.findByText('rascunho')).toBeInTheDocument()
     escalaBanco.falhar = false
+  })
+})
+
+describe('conferência dos 6% na carga (migration 183)', () => {
+  const montar = (conferido: boolean | null | undefined) =>
+    render(
+      <VtLoteCargaReal
+        competencia="2026-11"
+        dias={[{ colaboradorId: 'pessoa-1', departamentoId: 'posto-1', data: '2026-11-10', origemDia: 'escala' }]}
+        colaboradores={COLABORADORES.map((c) => (conferido === undefined ? c : { ...c, vt_seis_conferido: conferido }))}
+        nomeArquivo="escalas.xlsx"
+        departamentos={[]}
+        usuarioId="usuario-1"
+      />,
+    )
+  const construir = async () => {
+    const botao = screen.getByRole('button', { name: 'Construir rascunho' })
+    await waitFor(() => expect(botao).toBeEnabled())
+    fireEvent.click(botao)
+    await screen.findByText('Pessoa Sem Dias')
+  }
+
+  it('avisa em UMA linha quem está na carga sem conferência (ignora quem tem valor zero) e lista ao pedir', async () => {
+    montar(null)
+    await construir()
+    const aviso = await screen.findByTestId('aviso-conferencia-seis')
+    expect(aviso).toHaveTextContent('1 pessoa na carga sem conferência dos 6% no Alterdata')
+    expect(aviso).not.toHaveTextContent('Pessoa Trabalhou')
+    fireEvent.click(within(aviso).getByRole('button', { name: 'ver quem' }))
+    expect(aviso).toHaveTextContent('Pessoa Trabalhou')
+  })
+
+  it('destaca quem foi conferido SEM 6% e ainda recebe', async () => {
+    montar(false)
+    await construir()
+    const aviso = await screen.findByTestId('aviso-conferencia-seis')
+    expect(within(aviso).getByRole('alert')).toHaveTextContent('1 pessoa na carga conferida SEM 6% (não deveriam receber)')
+  })
+
+  it('não avisa quando todos têm 6% conferido, nem sem a migration', async () => {
+    const { unmount } = montar(true)
+    await construir()
+    expect(screen.queryByTestId('aviso-conferencia-seis')).not.toBeInTheDocument()
+    unmount()
+    montar(undefined)
+    await construir()
+    expect(screen.queryByTestId('aviso-conferencia-seis')).not.toBeInTheDocument()
   })
 })

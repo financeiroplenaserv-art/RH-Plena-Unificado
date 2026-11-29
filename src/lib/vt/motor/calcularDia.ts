@@ -13,7 +13,7 @@ import type {
  * qualquer pendência deixa o dia pendente (o valor existe, mas não é confirmado).
  */
 export function calcularDia(entrada: EntradaDiaMotor): ResultadoDiaMotor {
-  const base = { cartao: entrada.cartao, dataServico: entrada.dataServico }
+  const base = { cartao: entrada.cartao, dataServico: entrada.dataServico, cidadesViagem: entrada.cidadesViagem ?? null }
   const ida = calcularSentido({ ...base, pernas: entrada.itinerario.ida, rotulo: 'Ida' })
   // Limite diário do BUN em Niterói: a volta já sabe quantas viagens a ida usou.
   const volta = calcularSentido({

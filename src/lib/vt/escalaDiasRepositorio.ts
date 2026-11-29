@@ -11,6 +11,14 @@ import { lerDiasEscala, type DiasEscalaVt } from '@/lib/vt/calendarioEscala'
 export const MENSAGEM_178_AUSENTE = 'Falta aplicar a migration 178 (escala do relatório no banco).'
 const LOTE = 100
 
+/** Marcas antigas ANTES da data + marcas do relatório novo (que valem da data em diante). */
+export function juntarDiasAntes(anteriores: DiasEscalaVt | undefined, novos: DiasEscalaVt, antesDe: string): DiasEscalaVt {
+  const saida: DiasEscalaVt = {}
+  for (const [data, marca] of Object.entries(anteriores ?? {})) if (data < antesDe) saida[data] = marca
+  for (const [data, marca] of Object.entries(novos)) if (data >= antesDe) saida[data] = marca
+  return saida
+}
+
 export interface GravacaoEscalaDias {
   gravadas: number
   removidas: number
@@ -28,13 +36,35 @@ export async function gravarEscalaDiasCompetencia(params: {
   porColaborador: ReadonlyMap<string, DiasEscalaVt>
   /** Instante REAL da importação do relatório (28/11/2026); sem ele vale a hora da gravação. */
   importadoEm?: string | null
+  /**
+   * Relatório que NÃO começa no dia 1 (2ª parte da carga): os dias ANTERIORES a esta data (AAAA-MM-DD)
+   * que já estão gravados são preservados, e quem não está neste relatório não é apagado.
+   */
+  manterDiasAntesDe?: string | null
 }): Promise<GravacaoEscalaDias> {
   const { competencia, nomeArquivo, usuarioId, porColaborador } = params
   const agora = params.importadoEm ?? new Date().toISOString()
-  const linhas = [...porColaborador].map(([colaborador_id, dias]) => ({
+  const manter = params.manterDiasAntesDe ?? null
+  const anteriores = new Map<string, DiasEscalaVt>()
+  if (manter) {
+    const ids = [...porColaborador.keys()]
+    for (let i = 0; i < ids.length; i += LOTE) {
+      const { data, error } = await supabase
+        .from('vt_escala_dias')
+        .select('colaborador_id, dias')
+        .eq('competencia', competencia)
+        .in('colaborador_id', ids.slice(i, i + LOTE))
+      if (error) throw new Error(estruturaAusente(error) ? MENSAGEM_178_AUSENTE : error.message)
+      for (const l of (data ?? []) as { colaborador_id: string; dias: unknown }[]) {
+        const d = lerDiasEscala(l.dias)
+        if (d) anteriores.set(l.colaborador_id, d)
+      }
+    }
+  }
+  const linhas = [...porColaborador].map(([colaborador_id, diasNovos]) => ({
     colaborador_id,
     competencia,
-    dias,
+    dias: manter ? juntarDiasAntes(anteriores.get(colaborador_id), diasNovos, manter) : diasNovos,
     nome_arquivo: nomeArquivo,
     importado_em: agora,
     importado_por: usuarioId,
@@ -53,6 +83,9 @@ export async function gravarEscalaDiasCompetencia(params: {
   if (gravadas !== linhas.length) {
     throw new Error(`Só ${gravadas} de ${linhas.length} escalas foram gravadas (permissão?).`)
   }
+
+  // Relatório parcial (a partir de uma data): quem não está nele continua com as marcas que tinha.
+  if (manter) return { gravadas, removidas: 0 }
 
   // Quem saiu do relatório: as marcas antigas da competência são apagadas.
   const existentes: string[] = []

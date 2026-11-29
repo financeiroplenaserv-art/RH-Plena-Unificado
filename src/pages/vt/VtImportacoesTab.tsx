@@ -318,6 +318,7 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
                 <StatusBadge variant="success">{previaA.virarOptante.length} vão virar optantes</StatusBadge>
                 <StatusBadge variant="warning">{previaA.deixarDeSerOptante.length} vão deixar de ser</StatusBadge>
                 <StatusBadge variant="neutral">{previaA.semMudanca.length} sem mudança</StatusBadge>
+                {previaA.divergenciasConferencia.length > 0 && <StatusBadge variant="danger">{previaA.divergenciasConferencia.length} divergem da conferência dos 6% (não grava)</StatusBadge>}
                 {previaA.conflitos.length > 0 && <StatusBadge variant="danger">{previaA.conflitos.length} nos dois relatórios (não grava)</StatusBadge>}
               </div>
 
@@ -332,6 +333,9 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
               </Secao>
               <Secao titulo="Sem mudança" quantidade={previaA.semMudanca.length}>
                 <Tabela cabecalho={['Nome', 'CPF', 'Optante']} linhas={previaA.semMudanca.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Sim' : 'Não'])} />
+              </Secao>
+              <Secao titulo="Divergência com a conferência dos 6% — conferir (não grava)" quantidade={previaA.divergenciasConferencia.length} variante="danger" dica="a conferência registrada manda; confira o campo % VT no Alterdata">
+                <Tabela cabecalho={['Nome', 'CPF', 'Relatório diz', 'Conferência dos 6%']} linhas={previaA.divergenciasConferencia.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Recebe VT' : 'Não recebe', m.colaborador.vt_seis_conferido ? 'Tem 6%' : 'Não tem 6%'])} />
               </Secao>
               <Secao titulo="Estão nos DOIS relatórios (não grava, confira no Alterdata)" quantidade={previaA.conflitos.length} variante="danger">
                 <Tabela cabecalho={['Nome', 'CPF']} linhas={previaA.conflitos.map((c) => [c.colaborador.nome_completo, c.descontaRegistro.cpf ?? ''])} />

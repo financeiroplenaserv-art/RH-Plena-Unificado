@@ -76,6 +76,50 @@ function parBuiDescrito(a: PernaMotor['modal'], b: PernaMotor['modal']): boolean
   return false
 }
 
+function semAcentoMin(texto: string): string {
+  return texto.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+}
+
+/** Município em forma comparável; vazio/"desconhecida" = null (não conhecido). */
+function municipioNormalizado(texto: string | null | undefined): string | null {
+  const t = semAcentoMin(texto ?? '')
+  if (!t || t === 'desconhecida' || t === 'desconhecido') return null
+  return t === 'rio' ? 'rio de janeiro' : t
+}
+
+const MUNICIPIO_DO_MODAL: Partial<Record<PernaMotor['modal'], string>> = {
+  onibus_municipal_niteroi: 'niteroi',
+  onibus_municipal_sao_goncalo: 'sao goncalo',
+  onibus_municipal_rio: 'rio de janeiro',
+}
+
+/** Municípios conhecidos de uma condução (informados ou implícitos no modal municipal). */
+function municipiosDaPerna(p: PernaMotor): string[] {
+  const lista = [municipioNormalizado(p.municipioOrigem), municipioNormalizado(p.municipioDestino), MUNICIPIO_DO_MODAL[p.modal] ?? null]
+  return lista.filter((m): m is string => m !== null)
+}
+
+type Travessia = 'sim' | 'nao' | 'desconhecido'
+
+/**
+ * O BUI só vale em deslocamento entre dois ou mais municípios (Lei estadual 5.628/2009 art. 3º e
+ * art. 4º parágrafo único; Decreto 42.262/2010 art. 4º). Municipal, trem e metrô só entram
+ * integrados a serviço intermunicipal. Nunca se presume travessia: sem cidade conhecida o
+ * resultado é 'desconhecido' (vira pendência, e o par fica cobrado à parte).
+ */
+function travessiaDoPar(a: PernaMotor, b: PernaMotor, cidades: EntradaSentidoMotor['cidadesViagem']): Travessia {
+  if (a.modal === 'onibus_intermunicipal' || b.modal === 'onibus_intermunicipal') return 'sim'
+  const casa = municipioNormalizado(cidades?.casa)
+  const posto = municipioNormalizado(cidades?.posto)
+  const conhecidos = new Set<string>([...municipiosDaPerna(a), ...municipiosDaPerna(b)])
+  if (casa) conhecidos.add(casa)
+  if (posto) conhecidos.add(posto)
+  if (conhecidos.size >= 2) return 'sim'
+  // Um só município conhecido: só afirmamos "não cruza" quando casa e posto são conhecidos e iguais.
+  if (casa && posto) return 'nao'
+  return 'desconhecido'
+}
+
 function mesmaLinha(a: PernaMotor, b: PernaMotor): boolean {
   const la = normalizarLinha(a.linha)
   const lb = normalizarLinha(b.linha)
@@ -180,6 +224,23 @@ function avaliarPar(
       pendencia: {
         codigo: 'COMBINACAO_NAO_DESCRITA',
         mensagem: `${nomePar}: não sabemos se essa combinação tem integração (ex.: metrô com BRT ou van é só pelo Jaé). Cobrado o valor cheio de cada um; a conferir.`,
+        regra: 'Regras §5',
+      },
+    }
+  }
+  const travessia = travessiaDoPar(a, b, c.cidadesViagem)
+  if (travessia === 'nao') {
+    return {
+      tipo: 'nao_integra',
+      passo: { regra: 'Regras §5 — BUI só entre municípios', texto: `${nomePar}: a viagem fica dentro de um só município, e o Bilhete Único Intermunicipal só vale entre municípios (Lei 5.628/2009). Paga-se cada condução à parte.` },
+    }
+  }
+  if (travessia === 'desconhecido') {
+    return {
+      tipo: 'pendencia',
+      pendencia: {
+        codigo: 'BUI_MUNICIPIOS_DESCONHECIDOS',
+        mensagem: `${nomePar}: não dá para saber se a viagem cruza municípios (falta a cidade de casa ou do posto), e o Bilhete Único Intermunicipal só vale entre municípios. Cobrado o valor cheio de cada condução; a conferir.`,
         regra: 'Regras §5',
       },
     }
@@ -300,6 +361,7 @@ function resultadoIndeterminado(
     pendencias: juntarPendencias(pendencias),
     explicacao,
     viagensNiteroiPagas,
+    valorJaeCentavos: 0,
     ...politica,
   }
 }
@@ -430,6 +492,7 @@ export function calcularSentido(entrada: EntradaSentidoMotor): ResultadoSentidoM
   let viagensNiteroiPagas = 0
   let totalReal = 0
   let alemDoLimite = false
+  let valorJae = 0
   const passosGrupo: PassoExplicacao[] = []
   for (const u of unidades) {
     let valor = u.valorCentavos
@@ -448,6 +511,8 @@ export function calcularSentido(entrada: EntradaSentidoMotor): ResultadoSentidoM
       }
     }
     totalReal += valor
+    // Ônibus municipal do Rio cobrado à parte (fora de integração BUI) = pago no Jaé.
+    if (!u.grupo && precificadas[u.i].perna.modal === 'onibus_municipal_rio') valorJae += valor
     if (u.grupo && u.grupo.produto === 'BUN' && !alemDoLimiteDestaViagem) {
       passosGrupo.push({
         regra: 'Regras §3 — integração ônibus-ônibus (BUN)',
@@ -512,6 +577,7 @@ export function calcularSentido(entrada: EntradaSentidoMotor): ResultadoSentidoM
     pendencias: pendenciasFinais,
     explicacao,
     viagensNiteroiPagas,
+    valorJaeCentavos: valorJae,
     ...politica,
   }
 }

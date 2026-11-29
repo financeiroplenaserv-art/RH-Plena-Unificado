@@ -122,3 +122,69 @@ describe('montarComunicadoVt', () => {
     expect(() => montarComunicadoVt({ ...base, lote: LOTE_FICTICIO, colaborador: colab('joao', 'João', null, null) })).toThrow(/CPF/)
   })
 })
+
+describe('comunicado com parte Jaé (29/11/2026)', () => {
+  const rio = (sequencia: number, sentido: 'ida' | 'volta', hora: string) => ({
+    ...ITIN_NITEROI_UM.pernas[0],
+    sequencia,
+    sentido,
+    linha: '400',
+    operadora: 'Prefeitura do Rio',
+    sistemaTarifario: 'jae' as const,
+    municipioOrigem: 'Rio de Janeiro',
+    municipioDestino: 'Rio de Janeiro',
+    embarque: { local: 'Ponto', dataHoraPrevista: `2026-12-01T${hora}:00-03:00` },
+  })
+  const [nIda, nVolta] = ITIN_NITEROI_UM.pernas
+  const mista = {
+    ...ITIN_NITEROI_UM,
+    pernas: [{ ...nIda, sequencia: 1 }, rio(2, 'ida', '07:10'), rio(1, 'volta', '17:00'), { ...nVolta, sequencia: 2, embarque: { ...nVolta.embarque, dataHoraPrevista: '2026-12-01T18:10:00-03:00' } }],
+  }
+  const soJae = { ...ITIN_NITEROI_UM, pernas: [rio(1, 'ida', '06:00'), rio(1, 'volta', '17:00')] }
+  const linhas = (decisao: string, custo: number) =>
+    ['2026-12-03', '2026-12-04'].map((data) => ({
+      id: `p:${data}`, colaboradorId: 'p', departamentoId: 'dep-cascais', data, origemDia: 'escala' as const, decisaoTrajetoId: decisao,
+      decisaoRevisao: 1, componentes: [], ajustes: [], custoDiaCentavos: custo, pendenciaIds: [],
+    }))
+  const total = (valor: number) => ({
+    colaboradorId: 'p', status: 'completo' as const, necessidadeCentavos: valor, ajusteCentavos: 0, valorCentavos: valor,
+    excedenteTruncadoCentavos: 0, lancamentoAjusteIds: [], pendenciaIds: [],
+  })
+  const montar = (decisao: string, custo: number, itin: typeof mista) =>
+    montarComunicadoVt({
+      lote: { ...LOTE_FICTICIO, linhas: linhas(decisao, custo) }, periodo, total: total(custo * 2),
+      colaborador: colab('p', 'Priscila Teste', '55566677788', 'Ativado'), marcas: null, nomePosto: nomePostoFicticio,
+      itinerarios: new Map([[decisao, itin]]),
+    })
+
+  it('rota mista: mostra o que vai no Riocard e o que vai no Jaé, somando o valor do lote', () => {
+    const c = montar('d-mista', 1890, mista)
+    expect(c.divisao).toEqual({ jaeCentavos: 2000, riocardCentavos: 1780, diasComJae: 2 })
+    const ultimas = c.conta.slice(-3).map((l) => [l.texto, l.valorCentavos])
+    expect(ultimas).toEqual([
+      ['Total do período (Riocard + Jaé)', 3780],
+      ['VALOR CARREGADO NO RIOCARD', 1780],
+      ['VALOR A CARREGAR NO JAÉ', 2000],
+    ])
+    expect(c.notaJae).toContain('Jaé')
+  })
+
+  it('só Jaé: uma linha só, a do Jaé', () => {
+    const c = montar('d-jae', 1000, soJae as typeof mista)
+    expect(c.divisao).toEqual({ jaeCentavos: 2000, riocardCentavos: 0, diasComJae: 2 })
+    expect(c.conta.at(-1)).toMatchObject({ texto: 'VALOR A CARREGAR NO JAÉ', valorCentavos: 2000, destaque: true })
+    expect(c.conta.some((l) => l.texto.includes('RIOCARD'))).toBe(false)
+  })
+
+  it('sem Jaé nada muda: a linha final continua a de sempre', () => {
+    const c = montar('d-sem-jae', 890, ITIN_NITEROI_UM as typeof mista)
+    expect(c.divisao).toBeNull()
+    expect(c.notaJae).toBeNull()
+    expect(c.conta.at(-1)?.texto).toBe('VALOR CARREGADO NO SEU CARTÃO')
+  })
+
+  it('o zip da 2ª parte tem o sufixo da parte', () => {
+    expect(nomeZipComunicados('2026-12', 2)).toBe('comunicados-vt_2026-12_parte2.zip')
+    expect(nomeZipComunicados('2026-12', 1)).toBe('comunicados-vt_2026-12.zip')
+  })
+})

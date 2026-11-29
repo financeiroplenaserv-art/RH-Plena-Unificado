@@ -158,6 +158,8 @@ export interface VtExtraMensal {
   competencia: string // 'AAAA-MM'
   valor_centavos: number
   motivo: string
+  /** Onde o extra é carregado (migration 182). Ausente = Riocard. */
+  cartao?: 'riocard' | 'jae'
   criado_por: string | null
   criado_em: string
   atualizado_por: string | null
@@ -316,7 +318,11 @@ export interface VtCargaLoteRow {
     conteudoHash: string
     importadoEm: string
     relatorioHash?: string
+    parte?: number
+    aPartirDe?: string
   }
+  /** Migration 181 (ausente = 1). */
+  parte?: number
   linhas: unknown[]
   totais_por_colaborador: unknown[]
   pendencias: unknown[]

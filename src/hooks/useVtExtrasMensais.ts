@@ -11,6 +11,8 @@ import type { VtExtraMensal } from '@/types/vt'
 export function useVtExtrasMensais(competencia: string, usuarioId: string) {
   const [extras, setExtras] = useState<VtExtraMensal[]>([])
   const [ausente, setAusente] = useState(false)
+  // Migration 182 (coluna `cartao`): sem ela, tudo é Riocard e o seletor "Pago em" some.
+  const [colunaCartao, setColunaCartao] = useState(false)
   const [erroLeitura, setErroLeitura] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   // true depois da PRIMEIRA leitura (com ou sem erro) da competência atual — o rascunho automático
@@ -18,6 +20,13 @@ export function useVtExtrasMensais(competencia: string, usuarioId: string) {
   const [carregadoDe, setCarregadoDe] = useState<string | null>(null)
 
   const recarregar = useCallback(async (): Promise<VtExtraMensal[]> => {
+    // Sonda da coluna da migration 182: qualquer falha = sem a coluna (nunca quebra a leitura).
+    try {
+      const sonda = await supabase.from('vt_extras_mensais').select('cartao').limit(1)
+      setColunaCartao(!sonda.error)
+    } catch {
+      setColunaCartao(false)
+    }
     const { data, error } = await supabase
       .from('vt_extras_mensais')
       .select('*')
@@ -47,20 +56,23 @@ export function useVtExtrasMensais(competencia: string, usuarioId: string) {
   }, [recarregar])
 
   /** Grava (cria ou atualiza) o extra da pessoa. Lança erro se a linha não foi afetada. */
-  const salvar = useCallback(async (colaboradorId: string, valorCentavos: number, motivo: string): Promise<VtExtraMensal[]> => {
+  const salvar = useCallback(async (colaboradorId: string, valorCentavos: number, motivo: string, cartao: 'riocard' | 'jae' = 'riocard'): Promise<VtExtraMensal[]> => {
     setSalvando(true)
     try {
       const existente = extras.find((e) => e.colaborador_id === colaboradorId)
       const agora = new Date().toISOString()
+      if (cartao === 'jae' && !colunaCartao) throw new Error('Falta aplicar a migration 182 (extra pago no Jaé).')
+      // Só manda `cartao` quando a coluna existe (sem a 182 o extra segue funcionando, sempre no Riocard).
+      const campoCartao = colunaCartao ? { cartao } : {}
       const resposta = existente
         ? await supabase
           .from('vt_extras_mensais')
-          .update({ valor_centavos: valorCentavos, motivo, atualizado_por: usuarioId, atualizado_em: agora })
+          .update({ valor_centavos: valorCentavos, motivo, ...campoCartao, atualizado_por: usuarioId, atualizado_em: agora })
           .eq('id', existente.id)
           .select('id')
         : await supabase
           .from('vt_extras_mensais')
-          .insert({ colaborador_id: colaboradorId, competencia, valor_centavos: valorCentavos, motivo, criado_por: usuarioId, atualizado_por: usuarioId })
+          .insert({ colaborador_id: colaboradorId, competencia, valor_centavos: valorCentavos, motivo, ...campoCartao, criado_por: usuarioId, atualizado_por: usuarioId })
           .select('id')
       if (resposta.error) {
         if (estruturaAusente(resposta.error)) {
@@ -76,7 +88,7 @@ export function useVtExtrasMensais(competencia: string, usuarioId: string) {
     } finally {
       setSalvando(false)
     }
-  }, [extras, competencia, usuarioId, recarregar])
+  }, [extras, competencia, usuarioId, recarregar, colunaCartao])
 
   const remover = useCallback(async (extraId: string): Promise<VtExtraMensal[]> => {
     setSalvando(true)
@@ -90,5 +102,5 @@ export function useVtExtrasMensais(competencia: string, usuarioId: string) {
     }
   }, [recarregar])
 
-  return { extras, ausente, erroLeitura, salvando, salvar, remover, recarregar, carregado: carregadoDe === competencia }
+  return { extras, ausente, colunaCartao, erroLeitura, salvando, salvar, remover, recarregar, carregado: carregadoDe === competencia }
 }

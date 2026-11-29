@@ -21,6 +21,10 @@ export function abasConferenciaOptantes(p: PreviaOptantes): AbaExcel[] {
       linhas: [['Nome', 'CPF', 'Matrícula', 'Optante hoje'], ...p.deixarDeSerOptante.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.colaborador.matricula ?? '', simNao(m.colaborador.vt_optante)])],
     },
     {
+      nome: 'Divergem da conferência',
+      linhas: [['Nome', 'CPF', 'Matrícula', 'Relatório diz', 'Conferência dos 6%'], ...p.divergenciasConferencia.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.colaborador.matricula ?? '', m.para ? 'Recebe VT' : 'Não recebe', simNao(m.colaborador.vt_seis_conferido)])],
+    },
+    {
       nome: 'Nos dois relatórios',
       linhas: [['Nome', 'CPF'], ...p.conflitos.map((c) => [c.colaborador.nome_completo, c.descontaRegistro.cpf ?? ''])],
     },

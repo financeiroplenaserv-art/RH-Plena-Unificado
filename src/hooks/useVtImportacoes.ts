@@ -24,15 +24,26 @@ export function useVtImportacoes() {
   /** Lê todos os ativos/afastados (paginado: o PostgREST corta em 1.000). */
   const carregarColaboradores = useCallback(async (): Promise<LinhaColab[]> => {
     const todos: LinhaColab[] = []
+    const base =
+      'id, nome_completo, cpf, matricula, status, vt_optante, vt_bu_ativado, vt_bu_situacao, vt_bu_consultado_em, vt_riocard_numero_cartao'
+    // Conferência dos 6% (migration 183): se a coluna ainda não existe, lê sem ela.
+    let colunas = `${base}, vt_seis_conferido`
     for (let de = 0; ; de += TAMANHO_PAGINA) {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('colaboradores')
-        .select(
-          'id, nome_completo, cpf, matricula, status, vt_optante, vt_bu_ativado, vt_bu_situacao, vt_bu_consultado_em, vt_riocard_numero_cartao',
-        )
+        .select(colunas)
         .in('status', ['Ativo', 'Afastado'])
         .order('id')
         .range(de, de + TAMANHO_PAGINA - 1)
+      if (error && colunas !== base && (error.code === '42703' || /vt_seis/i.test(error.message))) {
+        colunas = base
+        ;({ data, error } = await supabase
+          .from('colaboradores')
+          .select(colunas)
+          .in('status', ['Ativo', 'Afastado'])
+          .order('id')
+          .range(de, de + TAMANHO_PAGINA - 1))
+      }
       if (error) throw new Error(`Não consegui ler os colaboradores: ${error.message}`)
       const lote = (data ?? []) as unknown as LinhaColab[]
       todos.push(...lote)

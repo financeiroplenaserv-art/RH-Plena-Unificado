@@ -113,6 +113,24 @@ describe('calcularPreviaOptantes', () => {
     expect(p.foraDosRelatorios.map((c) => c.id)).toEqual(['6'])
   })
 
+  it('conferência dos 6% registrada manda: o relatório divergente não grava, só avisa', () => {
+    const cs = [
+      { ...colab('1', 'Ana', '1234567890', '1', true), vt_seis_conferido: true }, // conferida com 6%, relatório diz não
+      { ...colab('2', 'Bruno', '98765432100', '2', false), vt_seis_conferido: false }, // conferido sem 6%, relatório diz desconta
+      { ...colab('3', 'Carla', '11122233344', '3', false), vt_seis_conferido: null }, // sem conferência: regra atual
+      { ...colab('4', 'Davi', '55566677788', '4', true), vt_seis_conferido: true }, // concorda: sem mudança
+    ]
+    const p = calcularPreviaOptantes(
+      [reg('Bruno', '98765432100'), reg('Carla', '11122233344'), reg('Davi', '55566677788')],
+      [reg('Ana', '01234567890')],
+      cs,
+    )
+    expect(p.divergenciasConferencia.map((m) => m.colaborador.id)).toEqual(['1', '2'])
+    expect(p.virarOptante.map((m) => m.colaborador.id)).toEqual(['3'])
+    expect(p.deixarDeSerOptante).toEqual([])
+    expect(p.semMudanca.map((m) => m.colaborador.id)).toEqual(['4'])
+  })
+
   it('sem CPF no relatório casa só por matrícula exata; nunca por nome', () => {
     const cs = [colab('1', 'Ana Silva', null, '000743', false), colab('2', 'Ana Silva', null, '9', false)]
     const p = calcularPreviaOptantes([reg('Ana Silva', null, '743'), reg('Ana Silva', null, null)], [], cs)

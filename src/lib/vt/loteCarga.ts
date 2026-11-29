@@ -42,6 +42,9 @@ export function totalizarColaboradorLote({
     throw new Error('O extra mensal precisa ser um crédito com motivo.')
   }
   const extraMensalCentavos = extras.reduce((soma, extra) => soma + Math.abs(extra.valorCentavos!), 0)
+  const extraMensalJaeCentavos = extras
+    .filter((extra) => extra.cartaoDestino === 'jae')
+    .reduce((soma, extra) => soma + Math.abs(extra.valorCentavos!), 0)
   const pendenciaIds = [...new Set([
     ...pendenciasQueImpedem.map((pendencia) => pendencia.id),
     ...ajustesPendentes.map((ajuste) => ajuste.id),
@@ -63,6 +66,7 @@ export function totalizarColaboradorLote({
       ? {
           extraMensalCentavos,
           extraMensalMotivo: extras.map((extra) => extra.evidencia.trim()).join(' | '),
+          ...(extraMensalJaeCentavos > 0 ? { extraMensalJaeCentavos } : {}),
         }
       : {}),
   }

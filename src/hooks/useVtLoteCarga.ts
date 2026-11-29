@@ -14,7 +14,7 @@ import {
 import { atualizarConteudoHashLote } from '@/lib/vt/loteConteudo'
 
 export interface RepositorioLoteCargaAplicacao extends RepositorioSubstituicaoLoteCarga {
-  obterUltimoPorCompetencia(competencia: string): Promise<LoteCargaVT | null>
+  obterUltimoPorCompetencia(competencia: string, parte?: number): Promise<LoteCargaVT | null>
   salvarRascunho(lote: LoteCargaVT, versaoEsperada: number): Promise<LoteCargaVT>
   aprovarDivergencia(anteriorId: string, novoId: string, colaboradorId: string): Promise<string>
 }
@@ -47,9 +47,9 @@ export function useVtLoteCarga(
     }
   }, [])
 
-  const carregar = useCallback(async (competencia: string) => {
+  const carregar = useCallback(async (competencia: string, parte?: number) => {
     return executar(async () => {
-      const encontrado = await repositorio.obterUltimoPorCompetencia(competencia)
+      const encontrado = await repositorio.obterUltimoPorCompetencia(competencia, parte)
       setLote(encontrado)
       setDivergencias([])
       setAprovacoes([])

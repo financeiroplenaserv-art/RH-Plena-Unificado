@@ -214,7 +214,7 @@ export function VtRotaManual(props: VtRotaManualProps) {
       conducoes: idaLista, sentido: 'ida', municipioOrigem: municipioCasa, municipioDestino: municipioPosto,
       dataServico, horaReferencia: horaIda, consultadoEm, motivo, autorId: usuarioId,
     })
-    return alt ? calcularAlternativaSentido(alt, cartao, dataServico) : null
+    return alt ? calcularAlternativaSentido(alt, cartao, dataServico, { casa: municipioCasa, posto: municipioPosto }) : null
   }, [idaLista, municipioCasa, municipioPosto, dataServico, horaIda, consultadoEm, motivo, usuarioId, cartao])
 
   const voltaCalc = useMemo(() => {
@@ -222,7 +222,7 @@ export function VtRotaManual(props: VtRotaManualProps) {
       conducoes: voltaEfetiva, sentido: 'volta', municipioOrigem: municipioPosto, municipioDestino: municipioCasa,
       dataServico, horaReferencia: horaVolta, consultadoEm, motivo, autorId: usuarioId,
     })
-    return alt ? calcularAlternativaSentido(alt, cartao, dataServico) : null
+    return alt ? calcularAlternativaSentido(alt, cartao, dataServico, { casa: municipioCasa, posto: municipioPosto }) : null
   }, [voltaEfetiva, municipioCasa, municipioPosto, dataServico, horaVolta, consultadoEm, motivo, usuarioId, cartao])
 
   const onChangeRef = useRef(props.onChange)

@@ -7,6 +7,8 @@ import { ajustesDosExtrasMensais, cargasDoLoteConfirmado } from '@/lib/vt/pontes
 import { montarWorkbookLote } from '@/lib/vt/excelLote'
 import { atualizarConteudoHashLote } from '@/lib/vt/loteConteudo'
 import { centavosParaCampo, validarExtraMensal } from '@/lib/vt/extraMensal'
+import { calcularConteudoHashLote } from '@/lib/vt/loteConteudo'
+import { dividirJaeRiocard } from '@/lib/vt/divisaoJae'
 
 const DECISAO: DecisaoTrajetoVT = {
   id: 'decisao-1', trajetoLegadoId: 't1', colaboradorId: 'pessoa-1', departamentoId: 'posto-1', revisao: 1,
@@ -16,7 +18,7 @@ const DECISAO: DecisaoTrajetoVT = {
 const COMPONENTE: ComponenteDecisaoTrajetoVT = { id: 'c1', decisaoTrajetoId: 'decisao-1', pacoteId: 'p1', ordem: 1 }
 const PRECO: VersaoPrecoPacoteVT = { id: 'pr1', pacoteId: 'p1', valorDiarioCentavos: 1000, vigenteDesde: '2026-01-01', vigenteAte: null }
 
-const extra = (parcial: Partial<{ id: string; colaborador_id: string; valor_centavos: number; motivo: string }> = {}) => ({
+const extra = (parcial: Partial<{ id: string; colaborador_id: string; valor_centavos: number; motivo: string; cartao: 'riocard' | 'jae' }> = {}) => ({
   id: 'x1', colaborador_id: 'pessoa-1', competencia: '2026-11', valor_centavos: 1500, motivo: 'Foi a outro contrato', ...parcial,
 })
 
@@ -48,6 +50,33 @@ describe('validarExtraMensal', () => {
     // Teto da gestora (22/11/2026): R$ 500,00
     expect(validarExtraMensal('500,00', 'x')).toMatchObject({ ok: true })
     expect(validarExtraMensal('500,01', 'x')).toMatchObject({ ok: false })
+  })
+})
+
+describe('extra no mês pago no Jaé (migration 182)', () => {
+  it('extra Riocard não muda o snapshot: lote igual ao de antes (cartao ausente ou riocard)', async () => {
+    const semCampo = await construir(ajustesDosExtrasMensais([extra()], 't'))
+    const riocard = await construir(ajustesDosExtrasMensais([extra({ cartao: 'riocard' })], 't'))
+    expect(await calcularConteudoHashLote(riocard)).toBe(await calcularConteudoHashLote(semCampo))
+    expect(semCampo.totaisPorColaborador[0].extraMensalJaeCentavos).toBeUndefined()
+  })
+
+  it('extra Jaé marca o total, mantém o valor final e vira parte Jaé na divisão', async () => {
+    const lote = await construir(ajustesDosExtrasMensais([extra({ cartao: 'jae' })], 't'))
+    const total = lote.totaisPorColaborador[0]
+    expect(total).toMatchObject({ valorCentavos: 3500, extraMensalCentavos: 1500, extraMensalJaeCentavos: 1500 })
+    const linhas = lote.linhas.filter((l) => l.colaboradorId === 'pessoa-1')
+    expect(dividirJaeRiocard(linhas, total.valorCentavos, new Map(), total.extraMensalJaeCentavos)).toEqual({ jaeCentavos: 1500, riocardCentavos: 2000, diasComJae: 0 })
+    // Sem o extra Jaé a divisão fica tudo no Riocard.
+    expect(dividirJaeRiocard(linhas, total.valorCentavos, new Map())).toEqual({ jaeCentavos: 0, riocardCentavos: 3500, diasComJae: 0 })
+  })
+
+  it('só extra, em Jaé, para quem não tem dias: tudo no Jaé', () => {
+    expect(dividirJaeRiocard([], 1500, new Map(), 1500)).toEqual({ jaeCentavos: 1500, riocardCentavos: 0, diasComJae: 0 })
+  })
+
+  it('o extra Jaé nunca passa do valor final (desconto grande)', () => {
+    expect(dividirJaeRiocard([], 800, new Map(), 1500)).toEqual({ jaeCentavos: 800, riocardCentavos: 0, diasComJae: 0 })
   })
 })
 

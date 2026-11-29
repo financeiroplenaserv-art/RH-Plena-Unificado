@@ -48,6 +48,15 @@ export interface VtColaborador {
   vt_tarifa_cheia_motivo?: string | null
   vt_tarifa_cheia_por?: string | null
   vt_tarifa_cheia_em?: string | null
+  /** Matrícula do cadastro (lista de conferência dos 6%). */
+  matricula?: string | null
+  /**
+   * Conferência dos "6% de VT" no Alterdata (migration 183): null = não conferido; true = tem 6%;
+   * false = não tem. undefined = coluna ausente (migration não aplicada).
+   */
+  vt_seis_conferido?: boolean | null
+  vt_seis_conferido_em?: string | null
+  vt_seis_conferido_por?: string | null
 }
 
 /** Departamento para resolução (nome_curto fuzzy) + endereço do posto (link do Maps). */
@@ -106,10 +115,18 @@ export interface NovoTrajetoVT {
 }
 
 const COLUNAS_COLABORADOR_VT_BASE =
-  'id, nome_completo, departamento, departamento_id, cidade, endereco, cep, vt_optante, vt_tipo_cartao, vt_bu_ativado, vt_bu_situacao, vt_bu_consultado_em, cargo'
+  'id, nome_completo, departamento, departamento_id, cidade, endereco, cep, vt_optante, vt_tipo_cartao, vt_bu_ativado, vt_bu_situacao, vt_bu_consultado_em, cargo, matricula'
 /** Colunas da exceção tarifa cheia (migration 174). */
 const COLUNAS_TARIFA_CHEIA = 'vt_tarifa_cheia, vt_tarifa_cheia_motivo, vt_tarifa_cheia_por, vt_tarifa_cheia_em'
-const COLUNAS_COLABORADOR_VT = `${COLUNAS_COLABORADOR_VT_BASE}, ${COLUNAS_TARIFA_CHEIA}`
+/** Colunas da conferência dos 6% (migration 183). */
+const COLUNAS_CONFERENCIA_SEIS = 'vt_seis_conferido, vt_seis_conferido_em, vt_seis_conferido_por'
+const COLUNAS_COLABORADOR_VT = `${COLUNAS_COLABORADOR_VT_BASE}, ${COLUNAS_TARIFA_CHEIA}, ${COLUNAS_CONFERENCIA_SEIS}`
+
+/** Erro de coluna inexistente da conferência dos 6% (migration 183 ainda não aplicada). */
+export function erroColunaConferenciaAusente(erro: { code?: string; message?: string } | null | undefined): boolean {
+  if (!erro) return false
+  return erro.code === '42703' || erro.code === 'PGRST204' || /vt_seis/i.test(erro.message ?? '')
+}
 
 /** Erro de coluna inexistente (migration 174 ainda não aplicada). */
 export function erroColunaTarifaCheiaAusente(erro: { code?: string; message?: string } | null | undefined): boolean {
@@ -139,8 +156,15 @@ export function useVt(opcoes?: { incluirCpf?: boolean }) {
     let { data, error } = await consultar(COLUNAS_COLABORADOR_VT)
     // Antes da migration 174 as colunas da exceção não existem: lê sem elas e
     // trata todo mundo como política padrão (vt_tarifa_cheia = false).
-    if (error && erroColunaTarifaCheiaAusente(error)) {
-      ;({ data, error } = await consultar(COLUNAS_COLABORADOR_VT_BASE))
+    // Mesma tolerância para a conferência dos 6% (migration 183).
+    if (error && (erroColunaTarifaCheiaAusente(error) || erroColunaConferenciaAusente(error))) {
+      ;({ data, error } = await consultar(`${COLUNAS_COLABORADOR_VT_BASE}, ${COLUNAS_CONFERENCIA_SEIS}`))
+      if (error && (erroColunaTarifaCheiaAusente(error) || erroColunaConferenciaAusente(error))) {
+        ;({ data, error } = await consultar(`${COLUNAS_COLABORADOR_VT_BASE}, ${COLUNAS_TARIFA_CHEIA}`))
+        if (error && (erroColunaTarifaCheiaAusente(error) || erroColunaConferenciaAusente(error))) {
+          ;({ data, error } = await consultar(COLUNAS_COLABORADOR_VT_BASE))
+        }
+      }
     }
     if (error) {
       console.error('Erro ao listar colaboradores do VT:', error.message)
@@ -188,6 +212,64 @@ export function useVt(opcoes?: { incluirCpf?: boolean }) {
       setColaboradores((atual) => atual.map((c) => (c.id === id ? { ...c, ...campos } : c)))
       toast.success(dados.tarifaCheia ? 'Exceção registrada: esta pessoa recebe a tarifa cheia' : 'Exceção removida: volta a valer a integração')
       return true
+    },
+    []
+  )
+
+  /**
+   * Registra a conferência dos "6% de VT" no Alterdata para uma ou várias pessoas (mesmo resultado
+   * para todas). A conferência atualiza vt_optante junto (true = tem 6%) e manda sobre a importação dos
+   * PDFs. Anti-falso-sucesso: .select('id') e conferência da contagem.
+   */
+  const registrarConferenciaSeis = useCallback(
+    async (ids: string[], temSeis: boolean): Promise<{ ok: boolean; gravadas: number }> => {
+      if (ids.length === 0) return { ok: true, gravadas: 0 }
+      const { data: sessao } = await supabase.auth.getUser()
+      const usuarioId = sessao?.user?.id ?? null
+      if (!usuarioId) {
+        toast.error('Não consegui identificar quem está conferindo. Entre de novo.')
+        return { ok: false, gravadas: 0 }
+      }
+      const campos = {
+        vt_seis_conferido: temSeis,
+        vt_seis_conferido_em: new Date().toISOString(),
+        vt_seis_conferido_por: usuarioId,
+        vt_optante: temSeis,
+      }
+      let gravadas = 0
+      const idsGravados: string[] = []
+      for (let i = 0; i < ids.length; i += 100) {
+        const lote = ids.slice(i, i + 100)
+        const { data, error } = await supabase.from('colaboradores').update(campos as never).in('id', lote).select('id')
+        if (error) {
+          console.error('Erro ao registrar a conferência dos 6%:', error.message)
+          toast.error(
+            erroColunaConferenciaAusente(error)
+              ? 'A conferência dos 6% ainda não está disponível no banco (migration 183 pendente)'
+              : 'Erro ao registrar a conferência dos 6%'
+          )
+          break
+        }
+        gravadas += data?.length ?? 0
+        idsGravados.push(...(data ?? []).map((r) => (r as { id: string }).id))
+        if ((data?.length ?? 0) !== lote.length) break
+      }
+      if (idsGravados.length > 0) {
+        const marcados = new Set(idsGravados)
+        setColaboradores((atual) =>
+          atual.map((c) => (marcados.has(c.id) ? { ...c, ...campos } : c))
+        )
+      }
+      if (gravadas !== ids.length) {
+        toast.error(`Só ${gravadas} de ${ids.length} foram gravadas (permissão ou erro) — confira a lista`)
+        return { ok: false, gravadas }
+      }
+      toast.success(
+        ids.length === 1
+          ? `Conferência registrada: ${temSeis ? 'tem 6%' : 'não tem 6%'}`
+          : `Conferência registrada para ${ids.length} pessoas: ${temSeis ? 'têm 6%' : 'não têm 6%'}`
+      )
+      return { ok: true, gravadas }
     },
     []
   )
@@ -459,6 +541,7 @@ export function useVt(opcoes?: { incluirCpf?: boolean }) {
     listarTrajetos,
     salvarVtColaborador,
     salvarExcecaoTarifaCheia,
+    registrarConferenciaSeis,
     novaVigenciaBilhete,
     desativarBilhete,
     salvarTrajeto,

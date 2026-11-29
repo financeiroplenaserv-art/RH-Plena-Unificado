@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input'
 import { ModuleButton } from '@/components/layout/ModuleShell'
 import { formatarCentavos } from '@/lib/vt/bilhetes'
 import { filtrarPorBusca, nomeZipComunicados } from '@/lib/vt/comunicadoVt'
+import { parteDoLote } from '@/lib/vt/partesLote'
 import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
 import { baixarComunicadosZip } from '@/lib/vt/comunicadoVtPdf'
 import type { DiasEscalaVt } from '@/lib/vt/calendarioEscala'
@@ -59,9 +60,9 @@ export function VtComunicadosDialog({ open, onOpenChange, lote, nomes, nomePosto
     setMensagem(null)
     try {
       const { comunicados, falhas } = await carregarComunicados(lote, marcados.map((p) => p.id), nomePosto, marcasEmMemoria)
-      if (comunicados.length > 0) await baixarComunicadosZip(comunicados, lote.competencia)
+      if (comunicados.length > 0) await baixarComunicadosZip(comunicados, lote.competencia, parteDoLote(lote))
       const fora = falhas.length > 0 ? ` Ficaram de fora ${falhas.length}: ${falhas.map((f) => `${f.nome} (${f.motivo})`).join('; ')}.` : ''
-      setMensagem({ ok: falhas.length === 0, texto: `${comunicados.length} comunicado(s) no arquivo ${nomeZipComunicados(lote.competencia)}.${fora}` })
+      setMensagem({ ok: falhas.length === 0, texto: `${comunicados.length} comunicado(s) no arquivo ${nomeZipComunicados(lote.competencia, parteDoLote(lote))}.${fora}` })
     } catch (erro) {
       setMensagem({ ok: false, texto: erro instanceof Error ? erro.message : 'Erro ao gerar os comunicados.' })
     } finally {

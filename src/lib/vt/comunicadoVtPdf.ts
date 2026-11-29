@@ -239,6 +239,15 @@ function desenharComunicado(doc: jsPDF, c: ComunicadoVt, logo: string | null) {
     doc.setFont('helvetica', 'normal')
     doc.setFontSize(9)
   }
+  if (c.notaJae) {
+    doc.setFontSize(8)
+    doc.setTextColor(80)
+    const linhas = doc.splitTextToSize(t(c.notaJae), util) as string[]
+    doc.text(linhas, MARGEM, y + 1)
+    y += linhas.length * 3.6 + 1.5
+    doc.setTextColor(25)
+    doc.setFontSize(9)
+  }
   if (c.motivoZero) {
     doc.setTextColor(120, 70, 0)
     const linhas = doc.splitTextToSize(t(`Neste período o valor é R$ 0,00: ${c.motivoZero}.`), util) as string[]
@@ -308,12 +317,12 @@ export async function baixarComunicadoPdf(c: ComunicadoVt): Promise<void> {
 }
 
 /** Um PDF por pessoa num .zip `comunicados-vt_<AAAA-MM>.zip`. */
-export async function baixarComunicadosZip(comunicados: ComunicadoVt[], competencia: string): Promise<void> {
+export async function baixarComunicadosZip(comunicados: ComunicadoVt[], competencia: string, parte = 1): Promise<void> {
   const nomes = nomesUnicos(comunicados.map((c) => c.nomeArquivo))
   const arquivos = []
   for (let i = 0; i < comunicados.length; i++) {
     arquivos.push({ nome: nomes[i], dados: await gerarComunicadoPdf(comunicados[i]) })
   }
   const zip = montarZip(arquivos)
-  baixarBlob(new Blob([zip as BlobPart], { type: 'application/zip' }), nomeZipComunicados(competencia))
+  baixarBlob(new Blob([zip as BlobPart], { type: 'application/zip' }), nomeZipComunicados(competencia, parte))
 }
