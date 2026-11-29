@@ -30,6 +30,9 @@ import { avisoCargaParcial, bannerEstadoLote } from '@/lib/vt/estadoLote'
 import type { EscalaRelatorioVt } from '@/lib/vt/calendarioEscala'
 import { gravarEscalaDiasCompetencia } from '@/lib/vt/escalaDiasRepositorio'
 import { VtEscalaColaboradorDialog } from '@/pages/vt/VtEscalaColaboradorDialog'
+import { VtComunicadosDialog } from '@/pages/vt/VtComunicadosDialog'
+import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
+import { baixarComunicadoPdf } from '@/lib/vt/comunicadoVtPdf'
 
 interface VtLoteCargaRealProps {
   /** Competência do relatório importado neste aparelho; null = ninguém importou aqui (vale o último lote do banco). */
@@ -106,6 +109,9 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const nomes = useMemo(() => new Map(colaboradores.map((c) => [c.id, c.nome_completo])), [colaboradores])
   const [escalaAberta, setEscalaAberta] = useState<string | null>(null)
   const [avisoEscala, setAvisoEscala] = useState<string | null>(null)
+  const [comunicadosAberto, setComunicadosAberto] = useState(false)
+  const [comunicadoGerando, setComunicadoGerando] = useState<string | null>(null)
+  const [comunicadoErro, setComunicadoErro] = useState<string | null>(null)
   const nomePostoCurto = useMemo(() => {
     const porId = new Map(departamentos.map((d) => [d.id, d.nome_curto?.trim() || d.nome?.trim() || d.id]))
     return (id: string) => porId.get(id) ?? id
@@ -468,6 +474,23 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     }
   }
 
+  // Comunicado de VT de UMA pessoa (28/11/2026): sai só do lote confirmado (snapshot).
+  const baixarComunicadoDe = async (colaboradorId: string) => {
+    if (!lote || lote.status !== 'confirmado') return
+    setComunicadoGerando(colaboradorId)
+    setComunicadoErro(null)
+    try {
+      const marcas = escala?.competencia === lote.competencia ? escala.porColaborador : null
+      const { comunicados, falhas } = await carregarComunicados(lote, [colaboradorId], nomePostoCurto, marcas)
+      if (comunicados[0]) await baixarComunicadoPdf(comunicados[0])
+      else setComunicadoErro(falhas[0]?.motivo ?? 'Não foi possível gerar o comunicado.')
+    } catch (e) {
+      setComunicadoErro(e instanceof Error ? e.message : 'Erro ao gerar o comunicado.')
+    } finally {
+      setComunicadoGerando(null)
+    }
+  }
+
   const exportarLote = async () => {
     if (!lote) return
     setExportando(true)
@@ -576,6 +599,12 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
               {exportando ? 'Gerando...' : 'Baixar Excel do lote'}
             </ModuleButton>
           )}
+          {lote?.status === 'confirmado' && (
+            <ModuleButton size="sm" variant="outline" onClick={() => setComunicadosAberto(true)}>
+              <FileText className="size-4" />
+              Comunicados aos colaboradores (.zip)
+            </ModuleButton>
+          )}
           <ModuleButton size="sm" variant="outline" disabled={lote?.status !== 'confirmado' || !podeGerenciar} onClick={() => setArquivoRiocardAberto(true)}>
             <FileText className="size-4" />
             Arquivo Riocard
@@ -599,6 +628,11 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             className={`rounded-lg border px-4 py-3 text-[13px] ${situacaoFechamento.ok ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`}
           >
             {situacaoFechamento.texto}
+          </div>
+        )}
+        {comunicadoErro && (
+          <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+            Comunicado: {comunicadoErro}
           </div>
         )}
         {erroExportacao && (
@@ -802,6 +836,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                     <th className="px-4 py-2.5 text-right">Extra no mês</th>
                     <th className="px-4 py-2.5 text-right">Valor final</th>
                     {podeGerenciar && !lancamentoTravado && !exclusoesMes.ausente && <th className="px-4 py-2.5"><span className="sr-only">Ações</span></th>}
+                    {lote.status === 'confirmado' && <th className="px-4 py-2.5"><span className="sr-only">Comunicado</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -840,6 +875,19 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                             onClick={() => abrirTirar(total.colaboradorId)}
                           >
                             Tirar desta carga
+                          </button>
+                        </td>
+                      )}
+                      {lote.status === 'confirmado' && (
+                        <td className="px-4 py-2.5 text-right">
+                          <button
+                            type="button"
+                            className="whitespace-nowrap text-[12px] text-primary underline"
+                            aria-label={`Comunicado (PDF) de ${nomes.get(total.colaboradorId) ?? total.colaboradorId}`}
+                            disabled={comunicadoGerando != null}
+                            onClick={() => void baixarComunicadoDe(total.colaboradorId)}
+                          >
+                            {comunicadoGerando === total.colaboradorId ? 'Gerando...' : 'Comunicado (PDF)'}
                           </button>
                         </td>
                       )}
@@ -891,6 +939,16 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {lote?.status === 'confirmado' && comunicadosAberto && (
+        <VtComunicadosDialog
+          open
+          onOpenChange={setComunicadosAberto}
+          lote={lote}
+          nomes={nomes}
+          nomePosto={nomePostoCurto}
+          marcasEmMemoria={escala?.competencia === lote.competencia ? escala.porColaborador : null}
+        />
+      )}
       {lote?.status === 'confirmado' && podeGerenciar && (
         <VtArquivoRiocardDialog open={arquivoRiocardAberto} onOpenChange={setArquivoRiocardAberto} lote={lote} nomes={nomes} />
       )}
