@@ -8,6 +8,7 @@ import {
   nomeArquivoComunicado,
   nomeZipComunicados,
   periodoDoLote,
+  quadroBuComunicado,
   textoBuComunicado,
   tituloComunicado,
   trajetoDoItinerario,
@@ -58,6 +59,13 @@ describe('formatos do comunicado', () => {
     expect(textoBuComunicado('Não possui BU', null).texto).toContain('regularize sua situação')
     expect(textoBuComunicado('Ativação Solicitada', null).texto).toContain('em andamento')
     expect(textoBuComunicado(null, null)).toEqual({ titulo: 'Seu Bilhete Único (Riocard)', texto: 'Não consultado: confira a situação do seu Bilhete Único com a Riocard.' })
+    expect(quadroBuComunicado('Ativado').tom).toBe('ok')
+    for (const x of ['Suspenso Setrans', 'Não possui BU', 'Desativado']) expect(quadroBuComunicado(x).tom).toBe('alerta')
+    for (const x of ['Ativação Solicitada', null, 'Texto novo']) expect(quadroBuComunicado(x).tom).toBe('atencao')
+    expect(quadroBuComunicado('Suspenso Setrans').situacao).toBe('Seu Bilhete Único está suspenso (Suspenso Setrans)')
+    expect(quadroBuComunicado('Texto novo').situacao).toBe('Texto novo')
+    expect(quadroBuComunicado(null).situacao).toBe('Não conseguimos consultar seu Bilhete Único')
+    expect(JSON.stringify(quadroBuComunicado('Suspenso Setrans'))).not.toMatch(/DP|BUI|BUN/)
   })
   it('busca sem acento', () => {
     expect(filtrarPorBusca([{ n: 'Conceição' }, { n: 'Ana' }], (x) => x.n, 'conceicao')).toHaveLength(1)

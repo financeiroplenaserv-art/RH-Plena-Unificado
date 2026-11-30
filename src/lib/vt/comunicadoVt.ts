@@ -78,6 +78,10 @@ export function nomeArquivoComunicado(nome: string, cpf: string | number | null 
   return `${pessoa}_${onze}_vale-transporte_${d}-${m}-${a}.pdf`
 }
 
+export function nomePdfComunicados(competencia: string, parte = 1): string {
+  return `comunicados-vt_${competencia.slice(0, 7)}${parte > 1 ? `_parte${parte}` : ''}.pdf`
+}
+
 export function nomeZipComunicados(competencia: string, parte = 1): string {
   return `comunicados-vt_${competencia.slice(0, 7)}${parte > 1 ? `_parte${parte}` : ''}.zip`
 }
@@ -97,6 +101,29 @@ export function textoBuComunicado(situacao: string | null | undefined, consultad
   else if (situacao && situacao.trim()) texto = `Situação "${situacao.trim()}": regularize a situação do seu Bilhete Único com a Riocard.`
   else texto = 'Não consultado: confira a situação do seu Bilhete Único com a Riocard.'
   return { titulo, texto }
+}
+
+export type TomBuComunicado = 'ok' | 'atencao' | 'alerta'
+
+/**
+ * Quadro do BU no PDF: frase simples (termo técnico entre parênteses), cor
+ * (verde ativado / vermelho suspenso, sem BU, desativado / âmbar o resto) e
+ * orientação. Nunca diz se o problema é BUI ou BUN, nem manda procurar o DP.
+ */
+export function quadroBuComunicado(situacao: string | null | undefined): { tom: TomBuComunicado; situacao: string; orientacao: string } {
+  const s = situacaoBuDoCadastro(situacao)
+  const regularize = 'Regularize a situação do seu Bilhete Único com a Riocard.'
+  if (s === 'Ativado') return { tom: 'ok', situacao: 'OK - Ativado', orientacao: 'Está tudo certo.' }
+  if (s === 'Suspenso Setrans')
+    return { tom: 'alerta', situacao: 'Seu Bilhete Único está suspenso (Suspenso Setrans)', orientacao: `${regularize} Sem isso, a integração pode não funcionar e você paga a diferença.` }
+  if (s === 'Não possui BU')
+    return { tom: 'alerta', situacao: 'Você ainda não tem Bilhete Único (Não possui BU)', orientacao: `${regularize} Sem ele, você não tem a integração.` }
+  if (s === 'Desativado')
+    return { tom: 'alerta', situacao: 'Seu Bilhete Único está desativado (Desativado)', orientacao: regularize }
+  if (s === 'Ativação Solicitada')
+    return { tom: 'atencao', situacao: 'A ativação do seu Bilhete Único foi pedida e ainda não saiu (Ativação Solicitada)', orientacao: 'A ativação está em andamento; acompanhe até ficar ativada.' }
+  if (situacao && situacao.trim()) return { tom: 'atencao', situacao: situacao.trim(), orientacao: regularize }
+  return { tom: 'atencao', situacao: 'Não conseguimos consultar seu Bilhete Único', orientacao: 'Confira a situação do seu Bilhete Único com a Riocard.' }
 }
 
 // ---------------------------------------------------------------- conduções
@@ -363,7 +390,7 @@ export interface ComunicadoVt {
   motivoZero: string | null
   excedenteTruncadoCentavos: number
   usaIntegracao: boolean
-  bu: { titulo: string; texto: string }
+  bu: { titulo: string; texto: string; tom: TomBuComunicado; situacao: string; orientacao: string }
 }
 
 export class ErroComunicado extends Error {}
@@ -415,7 +442,10 @@ export function montarComunicadoVt(e: EntradaComunicadoVt): ComunicadoVt {
     motivoZero: motivoValorZero(e.total, dias, !!e.marcas),
     excedenteTruncadoCentavos: e.total.excedenteTruncadoCentavos ?? 0,
     usaIntegracao: trajetos.some((t) => t.sentidos.some((s) => s.integracoes.length > 0)),
-    bu: textoBuComunicado(e.colaborador.buSituacao, e.colaborador.buConsultadoEm),
+    bu: {
+      ...textoBuComunicado(e.colaborador.buSituacao, e.colaborador.buConsultadoEm),
+      ...quadroBuComunicado(e.colaborador.buSituacao),
+    },
   }
 }
 

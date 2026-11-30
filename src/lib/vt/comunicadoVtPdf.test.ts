@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { montarComunicadoVt } from './comunicadoVt'
-import { gerarComunicadoPdf, baixarComunicadosZip } from './comunicadoVtPdf'
+import { gerarComunicadoPdf, gerarPdfComunicadosEmLote, baixarComunicadosPdfUnico, baixarComunicadosZip } from './comunicadoVtPdf'
 import {
   ITIN_BUI,
   ITIN_NITEROI_BUN,
@@ -81,5 +81,25 @@ describe('PDF do comunicado de VT', () => {
     })
     await baixarComunicadosZip([c, c], '2026-12')
     expect(nomes).toEqual(['comunicados-vt_2026-12.zip'])
+  })
+
+  it('PDF único: N pessoas = N páginas, individual segue 1 página', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })))
+    const mk = (id: string, nome: string, total: typeof TOTAL_ANA) => montarComunicadoVt({
+      lote: LOTE_FICTICIO, periodo: { inicio: '2026-12-01', fim: '2026-12-15' }, total,
+      colaborador: colab(id, nome, '11122233344', 'Ativado'), marcas: null, nomePosto: nomePostoFicticio, itinerarios,
+    })
+    const lista = [mk('ana', 'Ana Exemplo', TOTAL_ANA), mk('joao', 'João Fictício', TOTAL_JOAO), mk('ana', 'Ana Exemplo', TOTAL_ANA)]
+    expect(paginas(await gerarPdfComunicadosEmLote(lista))).toBe(3)
+    expect(paginas(await gerarPdfComunicadosEmLote(lista.slice(0, 1)))).toBe(1)
+    expect(paginas(await gerarComunicadoPdf(lista[0]))).toBe(1)
+
+    const nomes: string[] = []
+    URL.createObjectURL = vi.fn(() => 'blob:x')
+    URL.revokeObjectURL = vi.fn()
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { nomes.push(this.download) })
+    await baixarComunicadosPdfUnico(lista, '2026-12')
+    await baixarComunicadosPdfUnico(lista, '2026-12', 2)
+    expect(nomes).toEqual(['comunicados-vt_2026-12.pdf', 'comunicados-vt_2026-12_parte2.pdf'])
   })
 })

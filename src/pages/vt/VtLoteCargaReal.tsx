@@ -801,7 +801,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           {lote?.status === 'confirmado' && (
             <ModuleButton size="sm" variant="outline" onClick={() => setComunicadosAberto(true)}>
               <FileText className="size-4" />
-              Comunicados aos colaboradores (.zip)
+              Comunicados aos colaboradores (PDF)
             </ModuleButton>
           )}
           <ModuleButton size="sm" variant="outline" disabled={lote?.status !== 'confirmado' || !podeGerenciar} onClick={() => setArquivoRiocardAberto(true)}>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Download } from 'lucide-react'
+import { Download, FileArchive } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -11,10 +11,10 @@ import {
 import { Input } from '@/components/ui/input'
 import { ModuleButton } from '@/components/layout/ModuleShell'
 import { formatarCentavos } from '@/lib/vt/bilhetes'
-import { filtrarPorBusca, nomeZipComunicados } from '@/lib/vt/comunicadoVt'
+import { filtrarPorBusca, nomePdfComunicados, nomeZipComunicados } from '@/lib/vt/comunicadoVt'
 import { parteDoLote } from '@/lib/vt/partesLote'
 import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
-import { baixarComunicadosZip } from '@/lib/vt/comunicadoVtPdf'
+import { baixarComunicadosPdfUnico, baixarComunicadosZip } from '@/lib/vt/comunicadoVtPdf'
 import type { DiasEscalaVt } from '@/lib/vt/calendarioEscala'
 import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 
@@ -55,14 +55,19 @@ export function VtComunicadosDialog({ open, onOpenChange, lote, nomes, nomePosto
       return novo
     })
 
-  async function baixar() {
+  async function baixar(formato: 'pdf' | 'zip') {
     setGerando(true)
     setMensagem(null)
     try {
       const { comunicados, falhas } = await carregarComunicados(lote, marcados.map((p) => p.id), nomePosto, marcasEmMemoria)
-      if (comunicados.length > 0) await baixarComunicadosZip(comunicados, lote.competencia, parteDoLote(lote))
+      const parte = parteDoLote(lote)
+      if (comunicados.length > 0) {
+        if (formato === 'pdf') await baixarComunicadosPdfUnico(comunicados, lote.competencia, parte)
+        else await baixarComunicadosZip(comunicados, lote.competencia, parte)
+      }
+      const arquivo = formato === 'pdf' ? nomePdfComunicados(lote.competencia, parte) : nomeZipComunicados(lote.competencia, parte)
       const fora = falhas.length > 0 ? ` Ficaram de fora ${falhas.length}: ${falhas.map((f) => `${f.nome} (${f.motivo})`).join('; ')}.` : ''
-      setMensagem({ ok: falhas.length === 0, texto: `${comunicados.length} comunicado(s) no arquivo ${nomeZipComunicados(lote.competencia, parteDoLote(lote))}.${fora}` })
+      setMensagem({ ok: falhas.length === 0, texto: `${comunicados.length} comunicado(s) no arquivo ${arquivo}.${fora}` })
     } catch (erro) {
       setMensagem({ ok: false, texto: erro instanceof Error ? erro.message : 'Erro ao gerar os comunicados.' })
     } finally {
@@ -74,9 +79,9 @@ export function VtComunicadosDialog({ open, onOpenChange, lote, nomes, nomePosto
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Comunicados aos colaboradores (.zip)</DialogTitle>
+          <DialogTitle>Comunicados aos colaboradores</DialogTitle>
           <DialogDescription>
-            Um PDF por pessoa, com o valor do lote confirmado, no padrão de nome do Youk (o CPF vai no nome do arquivo). Todos vêm marcados: desmarque quem ficou FORA do Arquivo Riocard por falta de cadastro ativo — essas pessoas recebem depois. Quem tem R$ 0,00 recebe o comunicado explicando o motivo.
+            Um PDF único com uma página por pessoa (o Youk separa por página pelo CPF impresso), com o valor do lote confirmado. Também dá para baixar um PDF por pessoa num .zip, com o CPF no nome do arquivo. Todos vêm marcados: desmarque quem ficou FORA do Arquivo Riocard por falta de cadastro ativo — essas pessoas recebem depois. Quem tem R$ 0,00 recebe o comunicado explicando o motivo.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -119,9 +124,13 @@ export function VtComunicadosDialog({ open, onOpenChange, lote, nomes, nomePosto
         </div>
         <DialogFooter>
           <ModuleButton size="sm" variant="outline" onClick={() => onOpenChange(false)}>Fechar</ModuleButton>
-          <ModuleButton size="sm" disabled={gerando || marcados.length === 0} onClick={() => void baixar()}>
+          <ModuleButton size="sm" variant="outline" disabled={gerando || marcados.length === 0} onClick={() => void baixar('zip')}>
+            <FileArchive className="size-4" />
+            {`Baixar .zip (${marcados.length})`}
+          </ModuleButton>
+          <ModuleButton size="sm" disabled={gerando || marcados.length === 0} onClick={() => void baixar('pdf')}>
             <Download className="size-4" />
-            {gerando ? 'Gerando...' : `Baixar .zip (${marcados.length})`}
+            {gerando ? 'Gerando...' : `Baixar PDF único (${marcados.length})`}
           </ModuleButton>
         </DialogFooter>
       </DialogContent>
