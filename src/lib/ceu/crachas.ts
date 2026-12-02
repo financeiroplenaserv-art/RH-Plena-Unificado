@@ -358,7 +358,7 @@ export function cssFolhas(modo: ModoCracha): string {
   .folha { display: grid; grid-template-columns: repeat(3, 54mm); grid-auto-rows: 85.6mm;
     gap: var(--vao-corte); justify-content: center; align-content: start; }
   @media print {
-    .folha { width: 190mm; break-after: page; page-break-after: always; padding: 0; margin: 0; box-shadow: none; background: transparent; }
+    .folha { width: 190mm; break-after: page; page-break-after: always; padding: 0; margin: 0; box-shadow: none; background: transparent; transform: scaleX(-1); }
     .folha:last-child { break-after: auto; page-break-after: auto; }
   }
   .celula { position: relative; width: 54mm; height: 85.6mm; break-inside: avoid; page-break-inside: avoid; }
@@ -442,7 +442,7 @@ export function montarFolhas(dados: DadosCracha[], modo: ModoCracha = 'normal'):
 export function montarDocumentoCrachas(dados: DadosCracha[], modo: ModoCracha = 'normal'): string {
   const teste = modo === 'teste'
   const faixa = teste ? '<div class="faixa-teste">MODELO DE TESTE — sem cor, para conferir medidas</div>' : ''
-  const aviso = '<div class="aviso-impressao">Imprima em "Tamanho real" / 100%, sem ajustar à página.</div>'
+  const aviso = '<div class="aviso-impressao">Imprima em "Tamanho real" / 100%, sem ajustar à página. A impressão sai no modo reverso (espelhada horizontalmente).</div>'
   return `<!doctype html>
 <html lang="pt-BR">
 <head>

@@ -427,6 +427,7 @@ export function CeuCrachasPage() {
           <Printer className="mt-0.5 size-3.5 shrink-0" />
           Na janela de impressão escolha <strong>&quot;Tamanho real&quot; / escala 100%</strong> (sem ajustar à página) e
           ative &quot;Gráficos de segundo plano&quot; para o degradê sair. Cada folha leva 9 crachás com marcas de corte.
+          A impressão sai sempre no <strong>modo reverso (espelhada horizontalmente)</strong>, sem precisar configurar a impressora.
         </p>
 
         {fila.length === 0 ? (
@@ -502,7 +503,7 @@ export function CeuCrachasPage() {
           <DialogHeader>
             <DialogTitle>Pré-visualização das folhas{modoTeste ? ' (modo teste)' : ''}</DialogTitle>
             <DialogDescription>
-              Imprima em &quot;Tamanho real&quot; / 100%. A pré-visualização mostra as folhas A4 como sairão no papel.
+              Imprima em &quot;Tamanho real&quot; / 100%. A prévia mantém o conteúdo legível; na impressão, as folhas saem espelhadas horizontalmente (modo reverso).
             </DialogDescription>
           </DialogHeader>
           {htmlPrevia !== null && (

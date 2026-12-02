@@ -110,6 +110,7 @@ describe('CeuCrachasPage — smoke test', () => {
     expect(screen.queryByText('Movimentações')).toBeNull()
     expect(screen.getAllByText('Crachás').length).toBeGreaterThan(0)
     expect(screen.getByText(/Tamanho real/)).toBeTruthy()
+    expect(screen.getByText(/modo reverso \(espelhada horizontalmente\)/)).toBeTruthy()
     // sem lista completa de colaboradores nem seção de aparência para o dp3
     expect(screen.queryByText('Colaboradores ativos')).toBeNull()
     expect(screen.queryByText('Aparência dos crachás por empresa')).toBeNull()

@@ -154,6 +154,14 @@ describe('documento / folha A4', () => {
     expect(doc).toContain('Tamanho real')
   })
 
+  it('espelha cada folha horizontalmente somente na impressão', () => {
+    const css = cssFolhas('normal')
+    expect(css).toMatch(/@media print\s*\{\s*\.folha \{[^}]*transform: scaleX\(-1\)/)
+    const tela = css.match(/@media screen\s*\{([\s\S]*?)\n {2}\}/)?.[1] ?? ''
+    expect(tela).not.toContain('scaleX(-1)')
+    expect(doc).toContain('modo reverso')
+  })
+
   it('não carrega nada da internet', () => {
     expect(doc).not.toMatch(/https?:\/\//)
     expect(doc).not.toContain('@import')
