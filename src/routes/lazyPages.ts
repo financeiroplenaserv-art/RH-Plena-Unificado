@@ -23,6 +23,9 @@ export const VrProjetoFormPage = lazyNamed(() => import('@/pages/vr/VrProjetoFor
 export const VrProjetoDetailPage = lazyNamed(() => import('@/pages/vr/VrProjetoDetailPage'), 'VrProjetoDetailPage')
 export const VrLifecardPage = lazyNamed(() => import('@/pages/vr/VrLifecardPage'), 'VrLifecardPage')
 
+// Benefícios — comunicado salarial, independente dos projetos VR
+export const ComunicadoPagamentoPage = lazyNamed(() => import('@/pages/beneficios/ComunicadoPagamentoPage'), 'ComunicadoPagamentoPage')
+
 // VT (Vale-Transporte — Fase 1)
 export const VtPage = lazyNamed(() => import('@/pages/vt/VtPage'), 'VtPage')
 

@@ -52,6 +52,8 @@ const routeLabels: Record<string, string> = {
   '/vr': 'Benefícios',
   '/vr/projetos': 'Projetos',
   '/vr/projetos/novo': 'Novo projeto',
+  '/beneficios': 'Benefícios',
+  '/beneficios/comunicado-pagamento': 'Comunicado de pagamento',
   '/ceu': 'CEU',
   '/ceu/movimentacoes': 'Movimentações',
   '/ceu/itens': 'Itens',

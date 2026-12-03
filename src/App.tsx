@@ -48,6 +48,7 @@ import {
   VrProjetoFormPage,
   VrProjetoDetailPage,
   VrLifecardPage,
+  ComunicadoPagamentoPage,
   VtPage,
   CeuItensPage,
   CeuItemFormPage,
@@ -686,6 +687,15 @@ function App() {
                 element={
                   <ProtectedRoute user={user} permissao={{ recurso: 'rota', acao: 'vr' }}>
                     <VrLifecardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route path="/vr/comunicado-pagamento" element={<Navigate to="/beneficios/comunicado-pagamento" replace />} />
+              <Route
+                path="/beneficios/comunicado-pagamento"
+                element={
+                  <ProtectedRoute user={user} permissao={{ recurso: 'rota', acao: 'vr' }}>
+                    <ComunicadoPagamentoPage />
                   </ProtectedRoute>
                 }
               />

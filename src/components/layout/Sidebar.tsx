@@ -168,8 +168,12 @@ export function Sidebar({ user, isOpen, onToggle, onLogout, mobile = false }: Si
     setExpanded((prev) => ({ ...prev, [id]: !prev[id] }))
   }
 
-  const isGroupActive = (group: MenuGroup) =>
-    group.items.some((item) => location.pathname === item.path || location.pathname.startsWith(`${item.path}/`))
+  const isItemActive = (item: MenuItem) =>
+    location.pathname === item.path ||
+    location.pathname.startsWith(`${item.path}/`) ||
+    (item.path === '/vr/projetos' && location.pathname.startsWith('/beneficios'))
+
+  const isGroupActive = (group: MenuGroup) => group.items.some(isItemActive)
 
   const visibleGroups = useMemo(
     () =>
@@ -241,20 +245,19 @@ export function Sidebar({ user, isOpen, onToggle, onLogout, mobile = false }: Si
 
               {isExpanded && (
                 <div className="mt-0.5 space-y-0.5 pl-3">
-                  {group.items.map((item) => (
-                    <NavLink
-                      key={item.path}
-                      to={item.path}
-                      className={({ isActive }) => cn(navItemBase, 'pl-9', isActive ? navItemActive : navItemInactive)}
-                    >
-                      {({ isActive }) => (
-                        <>
-                          <item.icon strokeWidth={1.8} className={cn(iconBase, isActive ? iconActive : iconInactive)} />
-                          <span>{item.label}</span>
-                        </>
-                      )}
-                    </NavLink>
-                  ))}
+                  {group.items.map((item) => {
+                    const ativo = isItemActive(item)
+                    return (
+                      <NavLink
+                        key={item.path}
+                        to={item.path}
+                        className={cn(navItemBase, 'pl-9', ativo ? navItemActive : navItemInactive)}
+                      >
+                        <item.icon strokeWidth={1.8} className={cn(iconBase, ativo ? iconActive : iconInactive)} />
+                        <span>{item.label}</span>
+                      </NavLink>
+                    )
+                  })}
                 </div>
               )}
             </div>
