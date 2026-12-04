@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { agoraBrasil, formatarData } from '@/lib/utils'
+import { formatarData, hojeBrasil, parseDataLocal } from '@/lib/utils'
 import { Plus, Trash2, Search, Calendar, Copy, AlertTriangle, Pencil, X, Check } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -37,6 +37,8 @@ import { ModuleCard, ModuleButton } from '@/components/layout/ModuleShell'
 import { PageHeader } from '@/components/corh/PageHeader'
 import { ConfirmDialog } from '@/components/corh/ConfirmDialog'
 import { vinculosQueConflitam, diaAnterior } from '@/lib/adicionais/calculoAdicionais'
+import { adicionaisEfetivos, temAdicionalNoVinculo } from '@/lib/adicionais/adicionaisDoVinculo'
+import { planejarCopiaVinculos, type PreviaCopiaVinculos } from '@/lib/adicionais/copiarVinculos'
 import { podeEditarVinculoAdicional } from '@/lib/permissoes'
 import type { VinculoAdicional, AdicionalTipo } from '@/types/adicionais'
 
@@ -48,7 +50,9 @@ export function AdicionaisVinculosPage() {
   const {
     contratos,
     vinculos,
+    erroVinculos,
     loading,
+    copiarVinculosPeriodo,
     listarContratos,
     listarVinculos,
     criarVinculo,
@@ -67,12 +71,14 @@ export function AdicionaisVinculosPage() {
   const [adicionalFiltro, setAdicionalFiltro] = useFiltroPersistente<string>('adicionais.vinculos.adicional', 'todos')
   const [confirmarExclusao, setConfirmarExclusao] = useState<string | null>(null)
   const [modalCopiar, setModalCopiar] = useState(false)
+  const [previaCopia, setPreviaCopia] = useState<PreviaCopiaVinculos | null>(null)
   const [copiando, setCopiando] = useState(false)
   const [editandoVinculo, setEditandoVinculo] = useState<VinculoAdicional | null>(null)
   const [editContratoId, setEditContratoId] = useState('')
   const [editDataInicio, setEditDataInicio] = useState('')
   const [editDataFim, setEditDataFim] = useState('')
   const [editAdicionais, setEditAdicionais] = useState<AdicionalTipo[]>([])
+  const [editHerdarContrato, setEditHerdarContrato] = useState(true)
   // Novo vínculo em posto já ocupado: pergunta se encerra o anterior (02/10/2026)
   const [conflitoPosto, setConflitoPosto] = useState<{
     dados: Parameters<typeof criarVinculo>[0]
@@ -90,11 +96,11 @@ export function AdicionaisVinculosPage() {
     listarColaboradores()
   }, [listarContratos, listarVinculos, listarColaboradores])
 
-  // Corrige automaticamente vínculos criados sem nome/matricula/contrato_nome/adicionais
+  // Corrige automaticamente vínculos criados sem nome/matricula/contrato_nome
   useEffect(() => {
     if (contratos.length > 0 && colaboradores.length > 0 && vinculos.length > 0) {
       const precisaCorrecao = vinculos.some(
-        v => !v.colaborador_nome || !v.colaborador_matricula || !v.contrato_nome || !v.adicionais?.length
+        v => !v.colaborador_nome || !v.colaborador_matricula || !v.contrato_nome
       )
       if (precisaCorrecao) {
         corrigirVinculosExistentes(contratos, colaboradores)
@@ -117,17 +123,12 @@ export function AdicionaisVinculosPage() {
   const montarVinculoCompleto = useCallback((dados: { contrato_id: string; colaborador_id: string; data_inicio: string; data_fim: string }) => {
     const contrato = contratos.find(c => c.id === dados.contrato_id)
     const colaborador = colaboradores.find(c => c.id === dados.colaborador_id)
-    const adicionais = contrato
-      ? Object.entries(contrato.adicionais)
-          .filter(([, ativo]) => ativo)
-          .map(([key]) => key as 'insalubridade' | 'noturno' | 'periculosidade' | 'feriado' | 'intrajornada')
-      : []
     return {
       ...dados,
       contrato_nome: contrato?.nome,
       colaborador_nome: colaborador?.nome_completo,
       colaborador_matricula: colaborador?.matricula,
-      adicionais,
+      adicionais: null,
     }
   }, [contratos, colaboradores])
 
@@ -143,13 +144,9 @@ export function AdicionaisVinculosPage() {
     if (adicionalFiltro !== 'todos') {
       // Filtra pelos adicionais do próprio vínculo (ele pode ter um subconjunto
       // dos adicionais do contrato); vínculo antigo sem lista cai no contrato.
-      lista = lista.filter(v => {
-        if (v.adicionais && v.adicionais.length > 0) {
-          return v.adicionais.includes(adicionalFiltro as AdicionalTipo)
-        }
-        const contrato = contratos.find(c => c.id === v.contrato_id)
-        return contrato?.adicionais?.[adicionalFiltro as keyof typeof contrato.adicionais] === true
-      })
+      lista = lista.filter(v =>
+        temAdicionalNoVinculo(v, contratos.find(c => c.id === v.contrato_id), adicionalFiltro as AdicionalTipo)
+      )
     }
     const termo = busca.trim().toLowerCase()
     if (!termo) return lista
@@ -196,6 +193,10 @@ export function AdicionaisVinculosPage() {
 
   const handleSalvar = async () => {
     if (!colaboradorId || !contratoId || !dataInicio || !dataFim) return
+    if (dataFim < dataInicio) {
+      toast.error('A data final deve ser igual ou posterior à data inicial')
+      return
+    }
     const dados = montarVinculoCompleto({
       contrato_id: contratoId,
       colaborador_id: colaboradorId,
@@ -233,11 +234,13 @@ export function AdicionaisVinculosPage() {
   }
 
   const handleAbrirEdicao = (v: VinculoAdicional) => {
+    const contrato = contratos.find(c => c.id === v.contrato_id)
     setEditandoVinculo(v)
     setEditContratoId(v.contrato_id)
     setEditDataInicio(v.data_inicio)
     setEditDataFim(v.data_fim)
-    setEditAdicionais(v.adicionais || [])
+    setEditAdicionais(v.adicionais ?? Object.entries(adicionaisEfetivos(v, contrato)).filter(([, ativo]) => ativo).map(([tipo]) => tipo as AdicionalTipo))
+    setEditHerdarContrato(v.adicionais == null)
   }
 
   const handleFecharEdicao = () => {
@@ -246,23 +249,28 @@ export function AdicionaisVinculosPage() {
     setEditDataInicio('')
     setEditDataFim('')
     setEditAdicionais([])
+    setEditHerdarContrato(true)
   }
 
   const handleSalvarEdicao = async () => {
     if (!editandoVinculo || !editContratoId || !editDataInicio || !editDataFim) return
+    if (editDataFim < editDataInicio) {
+      toast.error('A data final deve ser igual ou posterior à data inicial')
+      return
+    }
     const contrato = contratos.find(c => c.id === editContratoId)
     const adicionaisAtivos: AdicionalTipo[] = editAdicionais.filter(a =>
       ['insalubridade', 'noturno', 'periculosidade', 'feriado', 'intrajornada'].includes(a)
     )
 
-    await atualizarVinculo(editandoVinculo.id, {
+    const salvo = await atualizarVinculo(editandoVinculo.id, {
       contrato_id: editContratoId,
       contrato_nome: contrato?.nome,
-      adicionais: adicionaisAtivos,
+      adicionais: editHerdarContrato ? null : adicionaisAtivos,
       data_inicio: editDataInicio,
       data_fim: editDataFim,
     })
-    handleFecharEdicao()
+    if (salvo) handleFecharEdicao()
   }
 
   const toggleAdicionalEdicao = (adicional: AdicionalTipo) => {
@@ -273,74 +281,44 @@ export function AdicionaisVinculosPage() {
     )
   }
 
-  function deslocarMes(dataStr: string, meses: number) {
-    const [ano, mes, dia] = dataStr.split('-').map(Number)
-    const data = new Date(ano, mes - 1 + meses, 1)
-    const ultimoDia = new Date(data.getFullYear(), data.getMonth() + 1, 0).getDate()
-    data.setDate(Math.min(dia, ultimoDia))
-    return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}-${String(data.getDate()).padStart(2, '0')}`
+  const abrirModalCopia = () => {
+    if (erroVinculos) {
+      toast.error(`Não é seguro copiar com a lista incompleta: ${erroVinculos}`)
+      return
+    }
+    const previa = planejarCopiaVinculos(vinculos, parseDataLocal(hojeBrasil()))
+    if (previa.itens.length === 0) {
+      toast.info('Nenhum vínculo ativo no período anterior para copiar.')
+      return
+    }
+    setPreviaCopia(previa)
+    setModalCopiar(true)
   }
 
-  function boundsDoMes(ano: number, mes: number) {
-    const inicio = `${ano}-${String(mes).padStart(2, '0')}-01`
-    const fim = `${ano}-${String(mes).padStart(2, '0')}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}`
-    return { inicio, fim }
+  const alternarSelecaoCopia = (origemId: string) => {
+    setPreviaCopia(atual => atual ? {
+      ...atual,
+      itens: atual.itens.map(item => item.origem.id === origemId && item.situacao !== 'ja_existe' && item.situacao !== 'invalido'
+        ? { ...item, selecionado: !item.selecionado }
+        : item),
+    } : atual)
   }
 
   const handleCopiarPeriodoAnterior = async () => {
-    const hoje = agoraBrasil()
-    const anterior = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1)
-    const { inicio: inicioMesAnterior, fim: fimMesAnterior } = boundsDoMes(anterior.getFullYear(), anterior.getMonth() + 1)
-
-    const vinculosAnteriores = vinculos.filter(
-      v => v.data_inicio <= fimMesAnterior && v.data_fim >= inicioMesAnterior
-    )
-
-    if (vinculosAnteriores.length === 0) {
-      setModalCopiar(false)
-      toast.info('Nenhum vínculo ativo no mês anterior para copiar.')
-      return
-    }
-
+    if (!previaCopia) return
+    const fonteIds = previaCopia.itens.filter(item => item.selecionado).map(item => item.origem.id)
+    if (fonteIds.length === 0) return
     setCopiando(true)
-    let criados = 0
-    let ignorados = 0
-    let erros = 0
     try {
-      // Chaves dos vínculos já existentes — evita duplicar tanto contra o banco
-      // quanto contra os criados nesta mesma cópia
-      const chavesExistentes = new Set(
-        vinculos.map(v => `${v.colaborador_id}|${v.contrato_id}|${v.data_inicio}|${v.data_fim}`)
-      )
-      for (const v of vinculosAnteriores) {
-        const novaInicio = deslocarMes(v.data_inicio, 1)
-        const novaFim = deslocarMes(v.data_fim, 1)
-        const chave = `${v.colaborador_id}|${v.contrato_id}|${novaInicio}|${novaFim}`
-        if (chavesExistentes.has(chave)) {
-          ignorados++
-          continue
-        }
-        const dados = montarVinculoCompleto({
-          contrato_id: v.contrato_id,
-          colaborador_id: v.colaborador_id,
-          data_inicio: novaInicio,
-          data_fim: novaFim,
-        })
-        const criado = await criarVinculo(dados, { silencioso: true })
-        if (criado) {
-          criados++
-          chavesExistentes.add(chave)
-        } else {
-          erros++
-        }
-      }
-      await listarVinculos()
-      if (criados > 0) toast.success(`${criados} vínculo(s) copiado(s) do mês anterior para o mês atual.`)
-      if (ignorados > 0) toast.info(`${ignorados} vínculo(s) já existia(m) no mês atual e foi/foram ignorado(s).`)
-      if (erros > 0) toast.error(`${erros} vínculo(s) não puderam ser copiados — veja o console.`)
+      const resultado = await copiarVinculosPeriodo(hojeBrasil(), fonteIds)
+      if (!resultado) return
+      const criados = Number(resultado.criados ?? 0)
+      const ignorados = Number(resultado.ignorados ?? 0)
+      toast.success(`${criados} vínculo(s) copiado(s) para o período atual.${ignorados > 0 ? ` ${ignorados} já existente(s) ignorado(s).` : ''}`)
+      setModalCopiar(false)
+      setPreviaCopia(null)
     } finally {
       setCopiando(false)
-      setModalCopiar(false)
     }
   }
 
@@ -359,7 +337,7 @@ export function AdicionaisVinculosPage() {
             <ModuleButton variant="outline" onClick={handleCorrigirVinculos}>
               Corrigir vínculos
             </ModuleButton>
-            <ModuleButton variant="outline" onClick={() => setModalCopiar(true)}>
+            <ModuleButton variant="outline" onClick={abrirModalCopia} disabled={loading}>
               <Copy className="w-4 h-4 mr-2" />
               Copiar do período anterior
             </ModuleButton>
@@ -540,6 +518,16 @@ export function AdicionaisVinculosPage() {
 
             <div className="space-y-2">
               <Label style={{ color: '#1F2937' }}>Adicionais deste vínculo</Label>
+              <label className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#1F2937' }}>
+                <input
+                  type="checkbox"
+                  checked={editHerdarContrato}
+                  onChange={e => setEditHerdarContrato(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300"
+                />
+                Herdar os adicionais do contrato
+              </label>
+              {!editHerdarContrato && (
               <div className="flex flex-wrap gap-3">
                 {(['insalubridade', 'noturno', 'periculosidade', 'feriado', 'intrajornada'] satisfies AdicionalTipo[]).map(a => (
                   <label key={a} className="flex items-center gap-2 text-sm cursor-pointer" style={{ color: '#1F2937' }}>
@@ -557,6 +545,7 @@ export function AdicionaisVinculosPage() {
                   </label>
                 ))}
               </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-4">
@@ -604,24 +593,54 @@ export function AdicionaisVinculosPage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={modalCopiar} onOpenChange={() => setModalCopiar(false)}>
-        <DialogContent className="sm:max-w-md rounded-xl">
+      <Dialog open={modalCopiar} onOpenChange={aberto => { if (!copiando) { setModalCopiar(aberto); if (!aberto) setPreviaCopia(null) } }}>
+        <DialogContent className="sm:max-w-2xl rounded-xl">
           <DialogHeader>
             <DialogTitle className="text-base" style={{ color: '#1F2937' }}>Copiar do período anterior</DialogTitle>
             <DialogDescription className="text-xs" style={{ color: '#94A3B8' }}>
-              Serão criados no mês atual novos vínculos a partir dos vínculos ativos do mês anterior. Vínculos já existentes no destino serão ignorados.
+              {previaCopia && `${formatarData(previaCopia.periodoAnterior.inicio)} a ${formatarData(previaCopia.periodoAnterior.fim)} → ${formatarData(previaCopia.periodoAtual.inicio)} a ${formatarData(previaCopia.periodoAtual.fim)}. Revise antes de gravar.`}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex items-start gap-3 text-sm p-3 rounded-lg" style={{ backgroundColor: '#FEF3C7', color: '#92400E' }}>
-            <AlertTriangle className="w-5 h-5 shrink-0" />
-            <p>A cópia desloca as datas em um mês, ajustando o último dia quando necessário.</p>
-          </div>
+          {previaCopia && (
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="rounded-lg bg-emerald-50 p-2 text-emerald-800"><strong>{previaCopia.itens.filter(i => i.situacao === 'novo').length}</strong> novo(s)</div>
+                <div className="rounded-lg bg-slate-50 p-2 text-slate-700"><strong>{previaCopia.itens.filter(i => i.situacao === 'ja_existe').length}</strong> já existente(s)</div>
+                <div className="rounded-lg bg-amber-50 p-2 text-amber-800"><strong>{previaCopia.itens.filter(i => i.situacao === 'sobreposto').length}</strong> sobreposto(s)</div>
+              </div>
+              <p className="text-xs" style={{ color: '#64748B' }}>
+                Vínculos repetidos de colaborador e contrato são preservados. Sobreposições ficam desmarcadas por padrão e só entram se você optar.
+              </p>
+              <div className="max-h-80 space-y-2 overflow-y-auto rounded-lg border p-2">
+                {previaCopia.itens.filter(item => item.situacao === 'novo' || item.situacao === 'sobreposto').map(item => (
+                  <label key={item.origem.id} className={`flex items-start gap-3 rounded-lg border p-2 text-sm ${item.situacao === 'sobreposto' ? 'border-amber-200 bg-amber-50' : 'border-slate-200'}`}>
+                    <input
+                      type="checkbox"
+                      checked={item.selecionado}
+                      onChange={() => alternarSelecaoCopia(item.origem.id)}
+                      disabled={copiando}
+                      className="mt-1 h-4 w-4 rounded border-slate-300"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium" style={{ color: '#1F2937' }}>
+                        {mapColaborador.get(item.origem.colaborador_id)?.nome || item.origem.colaborador_nome || '—'} · {mapContrato.get(item.origem.contrato_id) || item.origem.contrato_nome || '—'}
+                      </span>
+                      <span className="block text-xs tabular-nums" style={{ color: '#64748B' }}>
+                        {formatarData(item.data_inicio)} a {formatarData(item.data_fim)}
+                        {item.situacao === 'sobreposto' && ' · sobrepõe um vínculo com datas diferentes'}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <DialogFooter className="gap-2">
-            <ModuleButton variant="outline" size="sm" onClick={() => setModalCopiar(false)} disabled={copiando}>
+            <ModuleButton variant="outline" size="sm" onClick={() => { setModalCopiar(false); setPreviaCopia(null) }} disabled={copiando}>
               Cancelar
             </ModuleButton>
-            <ModuleButton size="sm" onClick={handleCopiarPeriodoAnterior} disabled={copiando || vinculos.length === 0}>
-              {copiando ? 'Copiando...' : 'Confirmar cópia'}
+            <ModuleButton size="sm" onClick={handleCopiarPeriodoAnterior} disabled={copiando || !previaCopia?.itens.some(item => item.selecionado)}>
+              {copiando ? 'Copiando...' : `Copiar ${previaCopia?.itens.filter(item => item.selecionado).length ?? 0} vínculo(s)`}
             </ModuleButton>
           </DialogFooter>
         </DialogContent>

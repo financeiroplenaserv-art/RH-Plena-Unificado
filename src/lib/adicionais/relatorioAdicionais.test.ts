@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { calcularRelatorioAdicionais, type DiaCalendarioBasico, type VinculoRelatorio } from './relatorioAdicionais'
 import { gerarDiasDoPeriodo } from './calculoAdicionais'
-import type { ContratoAdicional, RegimeTrabalho } from '@/types/adicionais'
+import type { AdicionalTipo, ContratoAdicional, RegimeTrabalho } from '@/types/adicionais'
 
 // Período do caso real (02/10/2026): 20/08/2026 → 19/09/2026 (31 dias)
 const INI = '2026-08-20'
@@ -19,8 +19,8 @@ function contrato(id: string, regime: RegimeTrabalho, adic: Partial<ContratoAdic
   }
 }
 
-function vinculo(id: string, colaborador: string, contratoId: string, inicio: string, fim: string | null): VinculoRelatorio {
-  return { id, colaborador_id: colaborador, contrato_id: contratoId, data_inicio: inicio, data_fim: fim, colaborador_nome: colaborador }
+function vinculo(id: string, colaborador: string, contratoId: string, inicio: string, fim: string | null, adicionais: AdicionalTipo[] | null = null): VinculoRelatorio {
+  return { id, colaborador_id: colaborador, contrato_id: contratoId, data_inicio: inicio, data_fim: fim, colaborador_nome: colaborador, adicionais }
 }
 
 function rodar(
@@ -279,5 +279,60 @@ describe('relatório — vínculo cheio continua idêntico (regressão)', () => 
     expect(subst.dias_trabalhados).toBe(9)
     expect(subst.dias_insalubridade).toBe(9) // 8 férias + 1 falta coberta
     expect(subst.dias_periculosidade).toBe(8) // só férias
+  })
+})
+
+describe('relatório — adicionais específicos do vínculo', () => {
+  it('lista explícita vale no lugar dos flags do contrato', () => {
+    const c = contrato('c1', '5x2', { insalubridade: true, periculosidade: true, noturno: true })
+    const cal = dias(INI, FIM, 'trabalhou')
+    const linha = rodar([c], [vinculo('v1', 'a', 'c1', INI, FIM, ['insalubridade'])], cal)('a')!
+    expect(linha.dias_insalubridade).toBe(30)
+    expect(linha.dias_periculosidade).toBe(0)
+    expect(linha.dias_noturno).toBe(0)
+    expect(linha.adicionais).toEqual(['insalubridade'])
+  })
+
+  it('array vazio significa nenhum adicional, sem herdar o contrato', () => {
+    const c = contrato('c1', '5x2', { insalubridade: true, periculosidade: true, noturno: true })
+    const cal = dias(INI, FIM, 'trabalhou')
+    const linha = rodar([c], [vinculo('v1', 'a', 'c1', INI, FIM, [])], cal)('a')!
+    expect(linha.dias_insalubridade).toBe(0)
+    expect(linha.dias_periculosidade).toBe(0)
+    expect(linha.dias_noturno).toBe(0)
+    expect(linha.adicionais).toEqual([])
+    expect(linha.dias_trabalhados).toBeGreaterThan(0)
+  })
+
+  it('vínculos sequenciais com adicionais diferentes unem os dias sem misturar os tipos', () => {
+    const c = contrato('c1', '5x2', { insalubridade: true, periculosidade: true })
+    const linha = rodar([c], [
+      vinculo('v1', 'a', 'c1', '2026-08-20', '2026-08-31', ['insalubridade']),
+      vinculo('v2', 'a', 'c1', '2026-09-01', '2026-09-19', ['periculosidade']),
+    ], [])('a')!
+    expect(linha.dias_insalubridade).toBe(12)
+    expect(linha.dias_periculosidade).toBe(19)
+    expect(linha.dias_trabalhados + linha.folgas).toBe(31)
+    expect(linha.adicionais).toEqual(['insalubridade', 'periculosidade'])
+  })
+
+  it('vínculo duplicado não dobra dias nem coberturas na linha fundida', () => {
+    const c = contrato('c1', '5x2', { insalubridade: true })
+    const v1 = vinculo('v1', 'a', 'c1', INI, FIM)
+    const v2 = { ...v1, id: 'v2' }
+    const cal = dias(INI, FIM, 'trabalhou')
+    const unico = rodar([c], [v1], cal)('a')!
+    const duplicado = rodar([c], [v1, v2], [...cal, ...cal.map(d => ({ ...d, vinculo_id: 'v2' }))])('a')!
+    expect(duplicado).toEqual(unico)
+  })
+
+  it('cobertura usa os adicionais do vínculo que originou a vaga', () => {
+    const c = contrato('c1', '5x2', { insalubridade: true, periculosidade: true })
+    const cal = dias('2026-09-01', '2026-09-01', 'falta', { substituto_colaborador_id: 's' })
+    const r = rodar([c], [vinculo('v1', 'a', 'c1', INI, FIM, ['insalubridade'])], cal)
+    expect(r('a')!.dias_insalubridade).toBe(29)
+    expect(r('s')!.dias_insalubridade).toBe(1)
+    expect(r('s')!.dias_periculosidade).toBe(0)
+    expect(r('s')!.adicionais).toEqual(['insalubridade'])
   })
 })

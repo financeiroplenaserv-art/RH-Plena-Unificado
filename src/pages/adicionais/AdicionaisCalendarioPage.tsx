@@ -31,6 +31,7 @@ import { DepartamentoAutocomplete } from '@/components/DepartamentoAutocomplete'
 import { AdicionaisShell } from './AdicionaisShell'
 import { ModuleCard, ModuleButton } from '@/components/layout/ModuleShell'
 import { adicionalTitular30, contarDiasFeriadoEscalado, contarDiasTransferidos, diaExigeSubstituto, diaIntrajornada, statusPrevistoPelaEscala, dentroDoVinculo, diasBaseAdicional } from '@/lib/adicionais/calculoAdicionais'
+import { adicionaisEfetivos, temAdicionalNoVinculo } from '@/lib/adicionais/adicionaisDoVinculo'
 import { listarFeriados, type Feriado } from '@/lib/adicionais/feriados'
 import { buscarUltimoArquivoDoPeriodo, type PontoEspelhoArquivo } from '@/lib/adicionais/pontoEspelhoArquivos'
 import type { VinculoAdicional, StatusDiaAdicional, DiaCalendarioAdicional, ContratoAdicional, AdicionalTipo } from '@/types/adicionais'
@@ -274,13 +275,9 @@ export function AdicionaisCalendarioPage() {
     if (adicionalFiltro !== 'todos') {
       // Filtra pelos adicionais do próprio vínculo (pode ser subconjunto do
       // contrato); vínculo antigo sem lista cai no flag do contrato.
-      lista = lista.filter(v => {
-        if (v.adicionais && v.adicionais.length > 0) {
-          return v.adicionais.includes(adicionalFiltro as AdicionalTipo)
-        }
-        const contrato = mapContrato.get(v.contrato_id)
-        return contrato?.adicionais?.[adicionalFiltro as keyof typeof contrato.adicionais] === true
-      })
+      lista = lista.filter(v =>
+        temAdicionalNoVinculo(v, mapContrato.get(v.contrato_id), adicionalFiltro as AdicionalTipo)
+      )
     }
     if (busca.trim()) {
       const termo = busca.trim().toLowerCase()
@@ -312,12 +309,11 @@ export function AdicionaisCalendarioPage() {
         return (contrato?.departamento_id && mapDepartamento.get(contrato.departamento_id)) || ''
       }
       if (ordenacaoCards.campo === 'adicional') {
-        // Adicionais do próprio vínculo; vínculo antigo sem lista cai nos flags do contrato
-        if (v.adicionais && v.adicionais.length > 0) return [...v.adicionais].sort().join(',')
-        const contrato = mapContrato.get(v.contrato_id)
-        return contrato?.adicionais
-          ? Object.keys(contrato.adicionais).filter(k => contrato.adicionais[k as keyof typeof contrato.adicionais]).sort().join(',')
-          : ''
+        return Object.entries(adicionaisEfetivos(v, mapContrato.get(v.contrato_id)))
+          .filter(([, ativo]) => ativo)
+          .map(([tipo]) => tipo)
+          .sort()
+          .join(',')
       }
       return nomeColab(v)
     }
@@ -339,7 +335,7 @@ export function AdicionaisCalendarioPage() {
 
   const selecionarStatus = (vinculo: VinculoAdicional, data: string, status: StatusDiaAdicional) => {
     const contrato = mapContrato.get(vinculo.contrato_id)
-    const ehIntrajornada = diaIntrajornada(contrato, data, datasFeriados)
+    const ehIntrajornada = adicionaisEfetivos(vinculo, contrato).intrajornada && diaIntrajornada(contrato, data, datasFeriados)
     const atual = getDia(vinculo, data)
     const chave = `${vinculo.id}|${data}`
 
@@ -553,6 +549,7 @@ export function AdicionaisCalendarioPage() {
   const resumoDireito = (v: VinculoAdicional): { key: string; label: string; dias: number }[] => {
     const contrato = mapContrato.get(v.contrato_id)
     if (!contrato) return []
+    const adicionais = adicionaisEfetivos(v, contrato)
     let faltas = 0
     let trabalhados = 0
     let diasIntrajornada = 0
@@ -562,7 +559,7 @@ export function AdicionaisCalendarioPage() {
       const dia = getDia(v, data)
       if (dia.status === 'trabalhou') {
         trabalhados++
-        if (diaIntrajornada(contrato, data, datasFeriados)) diasIntrajornada++
+        if (adicionais.intrajornada && diaIntrajornada(contrato, data, datasFeriados)) diasIntrajornada++
       } else if (dia.status === 'falta') {
         faltas++
       }
@@ -573,11 +570,11 @@ export function AdicionaisCalendarioPage() {
     const transferidos = contarDiasTransferidos(contrato.regime_trabalho, v.data_inicio, blocoFerias)
     const diasBase = diasBaseAdicional(v.data_inicio, v.data_fim, periodoInicio, periodoFim)
     const resumo: { key: string; label: string; dias: number }[] = []
-    if (contrato.adicionais?.insalubridade) resumo.push({ key: 'insalubridade', label: 'Insalubridade', dias: adicionalTitular30(faltas, transferidos, diasBase) })
-    if (contrato.adicionais?.periculosidade) resumo.push({ key: 'periculosidade', label: 'Periculosidade', dias: adicionalTitular30(faltas, transferidos, diasBase) })
-    if (contrato.adicionais?.noturno) resumo.push({ key: 'noturno', label: 'Noturno', dias: trabalhados })
-    if (contrato.adicionais?.intrajornada) resumo.push({ key: 'intrajornada', label: 'Intrajornada', dias: diasIntrajornada })
-    if (contrato.adicionais?.feriado) {
+    if (adicionais.insalubridade) resumo.push({ key: 'insalubridade', label: 'Insalubridade', dias: adicionalTitular30(faltas, transferidos, diasBase) })
+    if (adicionais.periculosidade) resumo.push({ key: 'periculosidade', label: 'Periculosidade', dias: adicionalTitular30(faltas, transferidos, diasBase) })
+    if (adicionais.noturno) resumo.push({ key: 'noturno', label: 'Noturno', dias: trabalhados })
+    if (adicionais.intrajornada) resumo.push({ key: 'intrajornada', label: 'Intrajornada', dias: diasIntrajornada })
+    if (adicionais.feriado) {
       const feriadosTrabalhados = contarDiasFeriadoEscalado(
         contrato.regime_trabalho,
         v.data_inicio,
@@ -875,7 +872,7 @@ export function AdicionaisCalendarioPage() {
                     const bgColor = temAlteracaoPendente ? '#FFFBEB' : substituto || substituido ? '#DCFCE7' : isForaVinculo ? '#F1F5F9' : isFallback || isInferido ? '#FFFFFF' : estilo.bg
                     const textColor = isFallback || isForaVinculo ? '#CBD5E1' : isInferido ? '#94A3B8' : estilo.text
                     // Indica direito a intrajornada (HE) quando trabalha em dia configurado (sab/dom/feriado)
-                    const temIntrajornada = dia.status === 'trabalhou' && diaIntrajornada(contrato, data, datasFeriados)
+                    const temIntrajornada = dia.status === 'trabalhou' && adicionaisEfetivos(v, contrato).intrajornada && diaIntrajornada(contrato, data, datasFeriados)
                     return (
                       <div key={data} className="relative">
                         <button

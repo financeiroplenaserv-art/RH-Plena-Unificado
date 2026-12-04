@@ -64,6 +64,14 @@ describe('textos', () => {
     expect(dezembro.abertura).not.toContain('5º dia útil')
     expect(paragrafosComunicado(pessoa(), p).abertura).toContain('será pago no 5º dia útil')
   })
+  it('texto corporativo esclarece o prazo regular e a reavaliação', () => {
+    const par = paragrafosComunicado(pessoa(), p)
+    expect(par.abertura).toContain('Gostaríamos de esclarecer a data do seu próximo pagamento')
+    expect(par.abertura).toContain('prazo regular adotado pela empresa')
+    expect(par.abertura).toContain('não haverá atraso no pagamento')
+    expect(par.abertura).toContain('antecipação concedida como reconhecimento')
+    expect(par.fechamento).toBe('Uma nova avaliação será realizada no próximo período. Estamos à disposição para qualquer esclarecimento.')
+  })
 })
 
 const SO_RH = new RegExp(String.fromCharCode(92) + 'bRH' + String.fromCharCode(92) + 'b')

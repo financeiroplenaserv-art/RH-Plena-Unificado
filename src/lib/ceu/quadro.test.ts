@@ -9,6 +9,7 @@ import {
   normalizarFoco,
   regimeBonito,
   extrairHorarioDoTurno,
+  formatarDiaMesAniversario,
   focoAfastado,
   textoHorarioEscala,
   type ColaboradorQuadro,
@@ -24,6 +25,7 @@ function colab(parcial: Partial<ColaboradorQuadro> = {}): ColaboradorQuadro {
     horario: null,
     turno: null,
     regime: null,
+    dataNascimento: null,
     ferista: false,
     ...parcial,
   }
@@ -76,6 +78,18 @@ describe('extrairHorarioDoTurno', () => {
   })
   it.each([['Faltista ASG'], ['Inspetor Diurno'], [''], [null]])('sem horário em %s devolve null', (turno) => {
     expect(extrairHorarioDoTurno(turno)).toBeNull()
+  })
+})
+
+describe('formatarDiaMesAniversario', () => {
+  it('mostra somente dia e mês, sem depender do ano ou do fuso', () => {
+    expect(formatarDiaMesAniversario('1985-12-04')).toBe('04/12')
+    expect(formatarDiaMesAniversario('2000-01-02T12:00:00Z')).toBe('02/01')
+  })
+  it('data ausente ou inválida usa um traço', () => {
+    expect(formatarDiaMesAniversario(null)).toBe('—')
+    expect(formatarDiaMesAniversario('')).toBe('—')
+    expect(formatarDiaMesAniversario('data inválida')).toBe('—')
   })
 })
 
@@ -196,6 +210,13 @@ describe('montarDocumentoQuadro', () => {
     const html = montarDocumentoQuadro({ cliente: 'X', logoDataUrl: 'data:image/jpeg;base64,L', paginas })
     expect(html).not.toMatch(/https?:\/\//)
     expect(html).not.toContain('src="/')
+  })
+
+  it('mostra o aniversário como dia/mês e nunca o ano', () => {
+    const paginas = dividirEmPaginas([colab({ dataNascimento: '1985-12-04' })])
+    const html = montarDocumentoQuadro({ cliente: 'X', logoDataUrl: 'data:,', paginas })
+    expect(html).toContain('Aniversário: 04/12')
+    expect(html).not.toContain('1985')
   })
 
   it('colaborador sem foto usa o placeholder de silhueta', () => {

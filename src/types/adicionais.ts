@@ -30,7 +30,8 @@ export interface VinculoAdicional {
   colaborador_id: string
   colaborador_nome?: string
   colaborador_matricula?: string
-  adicionais?: AdicionalTipo[]
+  /** NULL/ausente herda os flags do contrato; [] significa nenhum adicional. */
+  adicionais?: AdicionalTipo[] | null
   data_inicio: string
   data_fim: string
   created_at?: string

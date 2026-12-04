@@ -225,11 +225,7 @@ export function AdicionaisRelatorioPage() {
       })
     }
     if (adicionalFiltro !== 'todos') {
-      lista = lista.filter(l => {
-        const contrato = mapContrato.get(l.contrato_id)
-        if (!contrato) return false
-        return contrato.adicionais[adicionalFiltro as keyof typeof contrato.adicionais] === true
-      })
+      lista = lista.filter(l => l.adicionais.includes(adicionalFiltro as AdicionalTipo))
     }
     if (busca.trim()) {
       const termo = busca.trim().toLowerCase()
@@ -250,7 +246,7 @@ export function AdicionaisRelatorioPage() {
       return (a[col] - b[col]) * dir
         || a.colaborador_nome.localeCompare(b.colaborador_nome, 'pt-BR', { sensitivity: 'base' })
     })
-  }, [linhasAgregadas, departamentoFiltro, adicionalFiltro, busca, mapDepartamento, mapContrato, ordenacao])
+  }, [linhasAgregadas, departamentoFiltro, adicionalFiltro, busca, mapDepartamento, ordenacao])
 
   // TXT Alterdata de insalubridade: mesmas linhas visíveis na tela (visível =
   // exportável, como Excel/CSV), apenas com dias de insalubridade > 0.
@@ -309,7 +305,7 @@ export function AdicionaisRelatorioPage() {
   )
 
   // Cores por tipo de adicional: o olho vai direto ao cruzamento
-  // colaborador × adicional que gera direito (contrato tem o flag E dias > 0).
+  // colaborador × adicional que gera direito (vínculo tem o flag E dias > 0).
   const ADICIONAL_ESTILO: Record<AdicionalTipo, { bg: string; fg: string }> = {
     noturno: { bg: '#EEF2FF', fg: '#4338CA' },
     periculosidade: { bg: '#FFF7ED', fg: '#C2410C' },
@@ -318,8 +314,8 @@ export function AdicionaisRelatorioPage() {
     feriado: { bg: '#FAF5FF', fg: '#7E22CE' },
   }
 
-  const celulaAdicional = (chave: AdicionalTipo, valor: number, contrato: ContratoAdicional | undefined) => {
-    const ativo = contrato?.adicionais?.[chave] === true
+  const celulaAdicional = (chave: AdicionalTipo, valor: number, adicionais: AdicionalTipo[]) => {
+    const ativo = adicionais.includes(chave)
     const estilo = ADICIONAL_ESTILO[chave]
       if (!ativo) {
       return <TableCell className="text-center" style={{ color: '#CBD5E1' }}>—</TableCell>
@@ -453,18 +449,17 @@ export function AdicionaisRelatorioPage() {
               </TableHeader>
               <TableBody>
                 {linhasFiltradas.map((l, idx) => {
-                  const contrato = mapContrato.get(l.contrato_id)
                   return (
                   <TableRow key={idx} className="hover:bg-slate-50">
                     <TableCell className="font-medium" style={{ color: '#1F2937' }}>{l.colaborador_nome}</TableCell>
                     <TableCell style={{ color: '#1F2937' }}>{l.contrato_nome}</TableCell>
                     <TableCell style={{ color: '#1F2937' }}>{l.departamento}</TableCell>
                     <TableCell className="text-center" style={{ color: '#1F2937' }}>{l.dias_trabalhados}</TableCell>
-                    {celulaAdicional('noturno', l.dias_noturno, contrato)}
-                    {celulaAdicional('periculosidade', l.dias_periculosidade, contrato)}
-                    {celulaAdicional('insalubridade', l.dias_insalubridade, contrato)}
-                    {celulaAdicional('intrajornada', l.dias_intrajornada, contrato)}
-                    {celulaAdicional('feriado', l.dias_feriado, contrato)}
+                    {celulaAdicional('noturno', l.dias_noturno, l.adicionais)}
+                    {celulaAdicional('periculosidade', l.dias_periculosidade, l.adicionais)}
+                    {celulaAdicional('insalubridade', l.dias_insalubridade, l.adicionais)}
+                    {celulaAdicional('intrajornada', l.dias_intrajornada, l.adicionais)}
+                    {celulaAdicional('feriado', l.dias_feriado, l.adicionais)}
                     <TableCell className="text-center" style={{ color: '#1F2937' }}>{l.folgas}</TableCell>
                     <TableCell className="text-center" style={{ color: '#1F2937' }}>{l.faltas}</TableCell>
                     <TableCell className="text-center" style={{ color: '#1F2937' }}>{l.ferias}</TableCell>

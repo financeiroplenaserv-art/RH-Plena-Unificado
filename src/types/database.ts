@@ -1093,6 +1093,10 @@ export type Database = {
     // eslint-disable-next-line @typescript-eslint/no-empty-object-type
     Views: {}
     Functions: {
+      copiar_vinculos_adicionais_periodo: {
+        Args: { p_referencia: string; p_fonte_ids: string[] }
+        Returns: { criados: number; ignorados: number }
+      }
       mat_status_links: {
         Args: Record<string, never>
         Returns: MatStatusLink[]

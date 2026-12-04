@@ -131,17 +131,18 @@ export function paragrafosComunicado(pessoa: PessoaComunicadoPagamento, p: Perio
   const per = textoPeriodo(p)
   const pagamento = p.mes === '2026-12'
     ? 'em 04/12/2026, como exceção neste mês'
-    : 'no 5º dia útil, a data prevista para todos os colaboradores'
+    : 'no 5º dia útil, que corresponde ao prazo regular adotado pela empresa. Portanto, não haverá atraso no pagamento'
   return {
     titulo: 'Comunicado de pagamento de salário',
     periodo: `Período de apuração: ${per}`,
     abertura:
-      `Olá, ${tratamento}. Seu salário referente ao período de ${per} será pago ${pagamento}. ` +
-      'A antecipação do pagamento para o 1º dia útil é um ' +
-      'reconhecimento da empresa e, neste período, não pôde acontecer pelo(s) seguinte(s) motivo(s):',
+      `Olá, ${tratamento}. Gostaríamos de esclarecer a data do seu próximo pagamento. ` +
+      `O salário referente ao período de ${per} será pago ${pagamento}. ` +
+      'O pagamento no 1º dia útil é uma antecipação concedida como reconhecimento, mas não se aplica a todos os períodos. ' +
+      'Neste caso, a antecipação não foi confirmada pelo(s) seguinte(s) motivo(s):',
     motivos: frasesMotivos(pessoa),
     contato: fraseContato(pessoa.motivos),
-    fechamento: 'No próximo período você pode receber no 1º dia útil. Contamos com você!',
+    fechamento: 'Uma nova avaliação será realizada no próximo período. Estamos à disposição para qualquer esclarecimento.',
   }
 }
 

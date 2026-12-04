@@ -30,6 +30,7 @@ import {
   dividirEmPaginas,
   montarDocumentoFerista,
   montarDocumentoQuadro,
+  formatarDiaMesAniversario,
   normalizarFoco,
   textoHorarioEscala,
   type ColaboradorQuadro,
@@ -46,6 +47,7 @@ interface ColabQuadro {
   matricula: string
   nome_completo: string
   cargo: string | null
+  data_nascimento: string | null
   cargo_cracha: string | null
   departamento: string | null
   departamento_id: string | null
@@ -75,7 +77,7 @@ interface ItemQuadro {
 }
 
 const COLUNAS_BASE =
-  'id, matricula, nome_completo, cargo, departamento, departamento_id, empresa_id, foto_path, cargo_cracha'
+  'id, matricula, nome_completo, data_nascimento, cargo, departamento, departamento_id, empresa_id, foto_path, cargo_cracha'
 const COLUNAS_QUADRO = `${COLUNAS_BASE}, horario_quadro, foto_foco, ferista_faltista`
 
 // sugestões do campo de horário (digitável livremente; datalist só agiliza)
@@ -453,6 +455,7 @@ export function QuadroColaboradoresPage() {
       horario: i.horario.trim() || null,
       regime: i.regime,
       turno: i.turno,
+      dataNascimento: i.colaborador.data_nascimento,
       ferista: i.colaborador.ferista_faltista,
     }),
     [],
@@ -824,6 +827,9 @@ export function QuadroColaboradoresPage() {
 
                     <div className="flex flex-1 flex-col gap-1.5 p-2.5">
                       <p className="text-[12px] font-bold leading-tight">{c.nome_completo}</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Aniversário: {formatarDiaMesAniversario(c.data_nascimento)}
+                      </p>
                       {item.avulso && <p className="text-[10px] text-muted-foreground">adicionado manualmente</p>}
 
                       <div>

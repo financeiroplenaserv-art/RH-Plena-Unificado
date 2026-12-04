@@ -6,14 +6,13 @@ import type {
   ContratoAdicional,
   VinculoAdicional,
   DiaCalendarioAdicional,
-  AdicionalTipo,
   StatusDiaAdicional,
 } from '@/types/adicionais'
 
 const MODO_MOCK = false
 
 const COLUNAS_CONTRATO = 'id, nome, departamento_id, quantidade_colaboradores, regime_trabalho, adicionais, dias_intrajornada, created_at, updated_at'
-const COLUNAS_VINCULO = 'id, contrato_id, colaborador_id, data_inicio, data_fim, created_at'
+const COLUNAS_VINCULO = 'id, contrato_id, colaborador_id, data_inicio, data_fim, adicionais, created_at'
 const COLUNAS_CALENDARIO = 'id, vinculo_id, data, status, intrajornada, substituto_colaborador_id, substituto_colaborador_nome, substituto_sem_adicional, created_at, updated_at'
 
 function mockKey(tabela: string) {
@@ -73,9 +72,6 @@ function enriquecerVinculoMock(v: VinculoAdicional): VinculoAdicional {
   if (contrato && !atualizado.contrato_nome) {
     atualizado.contrato_nome = contrato.nome
   }
-  if (contrato && (!atualizado.adicionais || atualizado.adicionais.length === 0)) {
-    atualizado.adicionais = extrairAdicionaisAtivos(contrato)
-  }
 
   return atualizado
 }
@@ -98,16 +94,10 @@ function normalizarStatusDia(status: unknown): StatusDiaAdicional {
   return 'trabalhou'
 }
 
-function extrairAdicionaisAtivos(contrato: ContratoAdicional | undefined): AdicionalTipo[] {
-  if (!contrato) return []
-  return Object.entries(contrato.adicionais)
-    .filter(([, ativo]) => ativo)
-    .map(([key]) => key as AdicionalTipo)
-}
-
 export function useAdicionaisContratuais() {
   const [contratos, setContratos] = useState<ContratoAdicional[]>([])
   const [vinculos, setVinculos] = useState<VinculoAdicional[]>([])
+  const [erroVinculos, setErroVinculos] = useState<string | null>(null)
   const [calendario, setCalendario] = useState<DiaCalendarioAdicional[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -243,35 +233,43 @@ export function useAdicionaisContratuais() {
   // Vínculos
   const listarVinculos = useCallback(async () => {
     setLoading(true)
+    setErroVinculos(null)
     try {
       if (MODO_MOCK) {
         const dados = lerMock<VinculoAdicional>('vinculos').map(enriquecerVinculoMock)
         setVinculos(dados)
         return dados
       }
-      const { data, error } = await supabase
-        .from('vinculos_adicionais')
-        .select(`${COLUNAS_VINCULO}, contratos_adicionais(nome, adicionais), colaboradores(nome_completo, matricula)`)
-        .order('created_at', { ascending: false })
-      if (error) throw error
-      const normalizado = (data || []).map((v: Record<string, unknown>) => {
-        const contrato = v.contratos_adicionais as { nome?: string; adicionais?: Record<string, boolean> } | undefined
-        const colaborador = v.colaboradores as { nome_completo?: string; matricula?: string } | undefined
-        return {
-          ...v,
-          contrato_nome: contrato?.nome,
-          colaborador_nome: colaborador?.nome_completo,
-          colaborador_matricula: colaborador?.matricula,
-          adicionais: contrato?.adicionais
-            ? Object.entries(contrato.adicionais).filter(([, ativo]) => ativo).map(([key]) => key as AdicionalTipo)
-            : [],
-        }
-      }) as VinculoAdicional[]
-      setVinculos(normalizado)
-      return normalizado
+      const acumulado: VinculoAdicional[] = []
+      const pagina = 1000
+      for (let desde = 0; ; desde += pagina) {
+        const { data, error } = await supabase
+          .from('vinculos_adicionais')
+          .select(`${COLUNAS_VINCULO}, contratos_adicionais(nome, adicionais), colaboradores(nome_completo, matricula)`)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(desde, desde + pagina - 1)
+        if (error) throw error
+        acumulado.push(...((data || []).map((v: Record<string, unknown>) => {
+          const contrato = v.contratos_adicionais as { nome?: string } | undefined
+          const colaborador = v.colaboradores as { nome_completo?: string; matricula?: string } | undefined
+          return {
+            ...v,
+            contrato_nome: contrato?.nome,
+            colaborador_nome: colaborador?.nome_completo,
+            colaborador_matricula: colaborador?.matricula,
+            adicionais: Array.isArray(v.adicionais) ? v.adicionais : null,
+          }
+        }) as VinculoAdicional[]))
+        if (!data || data.length < pagina) break
+      }
+      setVinculos(acumulado)
+      return acumulado
     } catch (err: unknown) {
+      const mensagem = err instanceof Error ? err.message : 'Erro ao carregar vínculos'
       console.error('Erro ao carregar vínculos:', err)
-      toast.error(err instanceof Error ? err.message : 'Erro ao carregar vínculos')
+      setErroVinculos(mensagem)
+      toast.error(mensagem)
       return []
     } finally {
       setLoading(false)
@@ -295,6 +293,7 @@ export function useAdicionaisContratuais() {
         colaborador_id: dados.colaborador_id,
         data_inicio: dados.data_inicio,
         data_fim: dados.data_fim,
+        adicionais: dados.adicionais ?? null,
       }
       const { data, error } = await supabase.from('vinculos_adicionais').insert(payload).select(COLUNAS_VINCULO).single()
       if (error) throw error
@@ -324,10 +323,11 @@ export function useAdicionaisContratuais() {
         toast.success('Vínculo atualizado')
         return true
       }
-      const payload: Partial<Pick<VinculoAdicional, 'contrato_id' | 'data_inicio' | 'data_fim'>> = {}
+      const payload: Partial<Pick<VinculoAdicional, 'contrato_id' | 'data_inicio' | 'data_fim' | 'adicionais'>> = {}
       if (dados.contrato_id !== undefined) payload.contrato_id = dados.contrato_id
       if (dados.data_inicio !== undefined) payload.data_inicio = dados.data_inicio
       if (dados.data_fim !== undefined) payload.data_fim = dados.data_fim
+      if (dados.adicionais !== undefined) payload.adicionais = dados.adicionais
       // Mesma defesa do atualizarContrato: UPDATE bloqueado por RLS retorna
       // 0 linhas SEM erro — sem essa checagem o toast fingiria sucesso.
       const { data, error } = await supabase.from('vinculos_adicionais').update(payload).eq('id', id).select('id')
@@ -367,10 +367,6 @@ export function useAdicionaisContratuais() {
           }
           if (contrato && !atualizado.contrato_nome) {
             atualizado.contrato_nome = contrato.nome
-            mudou = true
-          }
-          if (contrato && (!atualizado.adicionais || atualizado.adicionais.length === 0)) {
-            atualizado.adicionais = extrairAdicionaisAtivos(contrato)
             mudou = true
           }
 
@@ -694,11 +690,29 @@ export function useAdicionaisContratuais() {
     }
   }, [])
 
+  const copiarVinculosPeriodo = useCallback(async (referencia: string, fonteIds: string[]) => {
+    try {
+      const { data, error } = await supabase.rpc('copiar_vinculos_adicionais_periodo', {
+        p_referencia: referencia,
+        p_fonte_ids: fonteIds,
+      })
+      if (error) throw error
+      await listarVinculos()
+      return data
+    } catch (err: unknown) {
+      console.error('Erro ao copiar vínculos:', err)
+      toast.error(err instanceof Error ? err.message : 'Erro ao copiar vínculos')
+      return null
+    }
+  }, [listarVinculos])
+
   return {
     contratos,
     vinculos,
+    erroVinculos,
     calendario,
     loading,
+    copiarVinculosPeriodo,
     listarContratos,
     criarContrato,
     atualizarContrato,

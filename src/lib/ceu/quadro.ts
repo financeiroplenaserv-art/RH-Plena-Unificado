@@ -7,6 +7,7 @@
  * layout devem manter a fidelidade com aquele resultado.
  */
 import type { FocoFotoQuadro } from '@/types/database'
+import { parseDataLocal } from '@/lib/utils'
 import { escaparHtml } from './crachas'
 
 // ---------- tipos ----------
@@ -20,6 +21,7 @@ export interface ColaboradorQuadro {
   horario: string | null // horario_quadro salvo; null = padrão (turno/regime/"conforme escala")
   turno: string | null // turno mais recente da escala Flit (locais_trabalho_diario.turno, migration 120)
   regime: string | null // regime_trabalho do contrato do vínculo mais recente ('12x36' etc.)
+  dataNascimento: string | null
   ferista: boolean
 }
 
@@ -87,6 +89,15 @@ export function textoHorarioEscala(c: Pick<ColaboradorQuadro, 'horario' | 'turno
   if (doTurno) return doTurno
   if (regime) return regime
   return 'conforme escala'
+}
+
+// ---------- aniversário ----------
+
+export function formatarDiaMesAniversario(data: string | null | undefined): string {
+  if (!data) return '—'
+  const d = parseDataLocal(data)
+  if (isNaN(d.getTime())) return '—'
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
 // ---------- foco da foto ----------
@@ -177,6 +188,7 @@ function cardHtml(c: ColaboradorQuadro): string {
   <div class="foto-wrap">${foto}</div>
   <div class="nome">${escaparHtml(c.nome)}</div>
   <div class="cargo">${escaparHtml(c.funcao)}</div>
+  <div class="aniversario">Aniversário: ${formatarDiaMesAniversario(c.dataNascimento)}</div>
   <div class="horario${vago ? ' vago' : ''}">${escaparHtml(info)}</div>
 </div>`
 }
@@ -273,6 +285,10 @@ const CSS = `
     text-transform: uppercase; color: #0F6CBD;
     padding: 0.6mm 2mm 0;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .aniversario {
+    padding: 0.5mm 2mm 0;
+    font-size: 5.8pt; color: #5a6b85;
   }
   .horario {
     margin: 1.2mm 2mm 1.8mm;
