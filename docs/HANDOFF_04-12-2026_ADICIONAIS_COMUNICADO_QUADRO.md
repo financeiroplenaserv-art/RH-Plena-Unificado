@@ -120,7 +120,7 @@ Pendências de VT, fora deste pacote:
 
 ## 7. Atualização posterior — valor de van por colaborador (em implementação local)
 
-A gestora pediu que o preço da van seja por colaborador, porque as vans mudam de valor. Foi implementado em 04/12/2026, **ainda sem commit e sem deploy**:
+A gestora pediu que o preço da van seja por colaborador, porque as vans mudam de valor. Foi implementado em 04/12/2026 e **publicado junto com a central de agendas no commit `e952e30` e no deploy `6b133685e1d5d1d15b6bb00e`**:
 
 - a rota manual tem "Valor da van (R$) — este colaborador" em cada condução de van;
 - a volta espelhada herda o preço da ida e pode ser editada;
@@ -133,7 +133,7 @@ Arquivos: `src/lib/vt/rotaManual.ts`, `src/pages/vt/VtRotaManual.tsx`, `src/lib/
 
 ## 8. Atualização posterior — central de agendas a reenviar (em implementação local)
 
-Foi aprovada e implementada a opção de versionar envios por colaborador. **A migration 185 foi aplicada via Management API em 04/12/2026; commit e deploy ainda não realizados.**
+Foi aprovada e implementada a opção de versionar envios por colaborador. **A migration 185 foi aplicada via Management API em 04/12/2026. O código foi enviado ao GitHub no commit `e952e30` e publicado no deploy `6b133685e1d5d1d15b6bb00e`, com bundle `assets/index-DB9BZfMr.js` conferido igual no local e em produção.**
 
 - `src/lib/vt/agendaComunicado.ts`: snapshot sem CPF e comparação última agenda enviada × lote confirmado atual. Situações: sem envio, inalterada, alterada e retirada. Motivos por data: posto, tarifa, dias, trajeto, necessidade, ajustes/extras e total. Reverter ao enviado elimina a pendência.
 - `src/pages/vt/VtAgendasReenvioDialog.tsx`: central "Agendas a reenviar". Alteradas/retiradas vêm selecionadas; sem envio não é acusado como alteração. Permite formar a linha de base com "Marcar como enviada" e gerar PDF de retificação só dos selecionados. Só grava envio de páginas realmente geradas; pessoa sem CPF/falha fica de fora e continua pendente.
@@ -144,4 +144,4 @@ Foi aprovada e implementada a opção de versionar envios por colaborador. **A m
 - **Periodicidade confirmada pela gestora: só dezembro/2026 usa carga quinzenal. Os demais meses são mensais, parte 1; nenhuma parte é criada automaticamente.** O histórico separa as partes de dezembro.
 - Testes: 12 focados nos fluxos novos e, após a integração, **690 testes do VT** passaram; TypeScript, lint escopado e build passaram. Uma execução teve a oscilação já conhecida em `VtLoteCargaReal.test.tsx` e a repetição passou por completo.
 
-A migration 185 já está aplicada e verificada (`verificacao_aplicacao.json`: 1 policy por tabela, SELECT autenticado, escrita direta bloqueada, RPC sem anon, 0 U+FFFD, 0 envios/itens). Falta apenas publicar o frontend. No primeiro uso, marcar a agenda atual como enviada para formar a linha de base; não tratar todo mundo como "modificado".
+A migration 185 já está aplicada e verificada (`verificacao_aplicacao.json`: 1 policy por tabela, SELECT autenticado, escrita direta bloqueada, RPC sem anon, 0 U+FFFD, 0 envios/itens). O frontend já está publicado. No primeiro uso, marcar a agenda atual como enviada para formar a linha de base; não tratar todo mundo como "modificado".
