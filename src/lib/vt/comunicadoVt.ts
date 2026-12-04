@@ -376,7 +376,7 @@ export interface ComunicadoVt {
   competencia: string
   periodo: { inicio: string; fim: string }
   nomeArquivo: string
-  colaborador: { nome: string; cpf: string; matricula: string; empresa: string }
+  colaborador: { id?: string; nome: string; cpf: string; matricula: string; empresa: string }
   logo: string | null
   semanas: (DiaComunicado | null)[][]
   temMarcas: boolean
@@ -424,6 +424,7 @@ export function montarComunicadoVt(e: EntradaComunicadoVt): ComunicadoVt {
     periodo: e.periodo,
     nomeArquivo,
     colaborador: {
+      id: e.colaborador.id,
       nome: e.colaborador.nome,
       cpf,
       matricula: e.colaborador.matricula?.trim() || '—',

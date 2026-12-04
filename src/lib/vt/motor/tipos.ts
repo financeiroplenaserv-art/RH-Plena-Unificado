@@ -28,6 +28,8 @@ export interface PernaMotor {
   /** Horário de embarque (validação), ISO 8601 com fuso. */
   embarqueEm?: string | null
   operadora?: string | null
+  /** Tarifa manual desta perna, quando informada pelo RH (van por colaborador). */
+  tarifaCentavos?: number | null
   /** Município de origem/destino da condução, quando conhecido (alimenta a regra "BUI só entre municípios"). */
   municipioOrigem?: string | null
   municipioDestino?: string | null

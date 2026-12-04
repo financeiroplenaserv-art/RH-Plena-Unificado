@@ -8,7 +8,7 @@ import { logoDaEmpresa } from '@/lib/ceu/crachas'
 import { estruturaAusente } from '@/lib/materiais/erros'
 import { lerDiasEscala, type DiasEscalaVt } from '@/lib/vt/calendarioEscala'
 import { carregarItinerariosDoLote } from '@/lib/vt/itinerariosDoLote'
-import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
+import type { LoteCargaVT, TotalColaboradorLoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 import {
   ErroComunicado,
   montarComunicadoVt,
@@ -36,6 +36,7 @@ export async function carregarComunicados(
   colaboradorIds: readonly string[],
   nomePosto: (departamentoId: string) => string,
   marcasEmMemoria?: ReadonlyMap<string, DiasEscalaVt> | null,
+  opcoes?: { incluirRetiradas?: boolean },
 ): Promise<ResultadoComunicados> {
   if (lote.status !== 'confirmado') throw new ErroComunicado('O comunicado só sai de lote CONFIRMADO.')
   const ids = [...new Set(colaboradorIds)]
@@ -99,9 +100,19 @@ export async function carregarComunicados(
   for (const id of ids) {
     const c = colabs.find((x) => x.id === id)
     const total = lote.totaisPorColaborador.find((tt) => tt.colaboradorId === id)
-    if (!c || !total) {
+    if (!c || (!total && !opcoes?.incluirRetiradas)) {
       falhas.push({ colaboradorId: id, nome: c?.nome_completo ?? id, motivo: 'fora do lote ou do cadastro' })
       continue
+    }
+    const totalEfetivo: TotalColaboradorLoteCargaVT = total ?? {
+      colaboradorId: id,
+      status: 'completo',
+      necessidadeCentavos: 0,
+      ajusteCentavos: 0,
+      valorCentavos: 0,
+      excedenteTruncadoCentavos: 0,
+      lancamentoAjusteIds: [],
+      pendenciaIds: [],
     }
     const colaborador: ColaboradorComunicado = {
       id,
@@ -117,7 +128,7 @@ export async function carregarComunicados(
       comunicados.push(montarComunicadoVt({
         lote,
         periodo,
-        total,
+        total: totalEfetivo,
         colaborador,
         marcas: marcas.get(id) ?? null,
         nomePosto,

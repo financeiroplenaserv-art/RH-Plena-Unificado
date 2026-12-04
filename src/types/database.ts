@@ -34,6 +34,8 @@ import type {
   VtBeneficioAjuste,
   VtCargaLoteRow,
   VtLoteAprovacao,
+  VtComunicadoEnvioRow,
+  VtComunicadoEnvioItemRow,
 } from '@/types/vt'
 
 export type NivelAcesso =
@@ -1089,10 +1091,32 @@ export type Database = {
         Update: Partial<VtLoteAprovacao> & Record<string, unknown>
         Relationships: []
       }
+      vt_comunicado_envios: {
+        Row: VtComunicadoEnvioRow & Record<string, unknown>
+        Insert: Partial<VtComunicadoEnvioRow> & Record<string, unknown>
+        Update: Partial<VtComunicadoEnvioRow> & Record<string, unknown>
+        Relationships: []
+      }
+      vt_comunicado_envio_itens: {
+        Row: VtComunicadoEnvioItemRow & Record<string, unknown>
+        Insert: Partial<VtComunicadoEnvioItemRow> & Record<string, unknown>
+        Update: Partial<VtComunicadoEnvioItemRow> & Record<string, unknown>
+        Relationships: []
+      }
     }
     // eslint-disable-next-line @typescript-eslint/no-empty-object-type
     Views: {}
     Functions: {
+      vt_registrar_envio_comunicados: {
+        Args: {
+          p_lote_id: string
+          p_arquivo_sha256: string | null
+          p_itens: Record<string, unknown>[]
+          p_tipo?: 'comunicado' | 'registro_manual'
+          p_arquivo_nome?: string | null
+        }
+        Returns: { id: string; revisao: number; arquivo_nome: string }
+      }
       copiar_vinculos_adicionais_periodo: {
         Args: { p_referencia: string; p_fonte_ids: string[] }
         Returns: { criados: number; ignorados: number }

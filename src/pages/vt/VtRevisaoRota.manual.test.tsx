@@ -165,6 +165,28 @@ describe('VtRevisaoRota — rota informada manualmente', () => {
     expect(screen.getByTestId('manual-conducao-volta-1')).toHaveTextContent('Ônibus municipal de Niterói')
   })
 
+  it('van tem valor por colaborador, herda na volta e fica na evidência', async () => {
+    await abrirPainel()
+    fireEvent.change(screen.getByLabelText('Adicionar outro meio (ida)'), { target: { value: 'van' } })
+    fireEvent.change(screen.getByLabelText('Motivo da rota informada'), { target: { value: 'valor informado pela colaboradora' } })
+
+    expect(screen.getByTestId('manual-valor-ida')).toHaveTextContent('Valor indeterminado')
+    expect(screen.getByRole('button', { name: 'Salvar itinerário escolhido' })).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Valor da van (R$) (ida)'), { target: { value: '4,90' } })
+    expect(screen.getByTestId('manual-valor-ida')).toHaveTextContent('R$ 4,90 por sentido')
+    expect(screen.getByTestId('manual-valor-volta')).toHaveTextContent('R$ 4,90 por sentido')
+    expect(screen.getByRole('region', { name: 'Valor do dia' })).toHaveTextContent('Total do dia: R$ 9,80')
+    expect(screen.getByRole('button', { name: 'Salvar itinerário escolhido' })).toBeEnabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar itinerário escolhido' }))
+    await waitFor(() => expect(mocks.salvarEscolhaComRevisao).toHaveBeenCalledTimes(1))
+    const [entrada] = mocks.salvarEscolhaComRevisao.mock.calls[0]
+    expect(entrada.custoDiarioCentavos).toBe(980)
+    expect(entrada.alternativa.itinerario.pernas.map((p: { tarifaCentavos: number | null }) => p.tarifaCentavos))
+      .toEqual([490, 490])
+  })
+
   it('linha D com casa e posto fora do Rio: aviso e bloqueio', async () => {
     await abrirPainel()
     adicionarLinha('ida', '709D')

@@ -78,6 +78,7 @@ export function pernaMotorDeItinerario(perna: PernaItinerarioVT): PernaMotorAdap
       secao: perna.secaoDetro ?? null,
       embarqueEm,
       operadora: perna.operadora,
+      ...(perna.tarifaCentavos !== null ? { tarifaCentavos: perna.tarifaCentavos } : {}),
       municipioOrigem: perna.municipioOrigem,
       municipioDestino: perna.municipioDestino,
     },

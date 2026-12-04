@@ -83,4 +83,26 @@ describe('rota manual', () => {
     expect(volta[1].secao).toEqual({ secao: 0, rotulo: 'Percurso inteiro' })
     expect(volta.map((c) => c.id)).not.toContain(origem[0].id)
   })
+
+  it('van usa o valor do próprio colaborador, sem tarifa global', () => {
+    const origem: ConducaoManual[] = [{ id: 'van-1', tipo: 'van', valorVan: '4,90' }]
+    const voltaConducoes = inverterConducoes(origem)
+    expect(voltaConducoes[0].valorVan).toBe('4,90')
+    const ida = alt(origem, 'ida')!
+    const volta = alt(voltaConducoes, 'volta')!
+    expect(ida.itinerario.pernas[0].tarifaCentavos).toBe(490)
+    expect(volta.itinerario.pernas[0].tarifaCentavos).toBe(490)
+    expect(calcularDiaIdaVolta(ida, volta, CARTAO, DATA).valorCentavos).toBe(980)
+
+    const outroColaborador = alt([{ id: 'van-2', tipo: 'van', valorVan: '6,75' }])!
+    expect(calcularAlternativaSentido(outroColaborador, CARTAO, DATA).resultado.valorCentavos).toBe(675)
+  })
+
+  it('van sem valor continua indeterminada', () => {
+    const a = alt([{ id: 'van-1', tipo: 'van' }])!
+    const r = calcularAlternativaSentido(a, CARTAO, DATA)
+    expect(r.resultado.valorCentavos).toBeNull()
+    expect(r.resultado.status).toBe('indeterminado')
+    expect(r.resultado.pendencias.some(p => p.codigo === 'MODAL_SEM_TARIFA')).toBe(true)
+  })
 })

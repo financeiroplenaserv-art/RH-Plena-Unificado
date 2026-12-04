@@ -37,6 +37,7 @@ import type { EscalaRelatorioVt } from '@/lib/vt/calendarioEscala'
 import { gravarEscalaDiasCompetencia } from '@/lib/vt/escalaDiasRepositorio'
 import { VtEscalaColaboradorDialog } from '@/pages/vt/VtEscalaColaboradorDialog'
 import { VtComunicadosDialog } from '@/pages/vt/VtComunicadosDialog'
+import { VtAgendasReenvioDialog } from '@/pages/vt/VtAgendasReenvioDialog'
 import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
 import { baixarComunicadoPdf } from '@/lib/vt/comunicadoVtPdf'
 import { diasDaParte, juntarCargasDasPartes, parteDoLote, proximaParte, rotuloParte, validarInicioDaParte } from '@/lib/vt/partesLote'
@@ -140,7 +141,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const autoTentadaRef = useRef<string | null>(null)
   const construindoRef = useRef(false)
   const [recalculoNaFila, setRecalculoNaFila] = useState(false)
-  const { lote, loading, erro, carregar, construir, confirmar } = useVtLoteCarga(repositorio, usuarioId)
+  const { lote, divergencias, aprovacoes, loading, erro, carregar, construir, confirmar, aprovar, substituir } = useVtLoteCarga(repositorio, usuarioId)
   const [construindo, setConstruindo] = useState(false)
   const [exportando, setExportando] = useState(false)
   const [arquivoRiocardAberto, setArquivoRiocardAberto] = useState(false)
@@ -172,6 +173,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const [escalaAberta, setEscalaAberta] = useState<string | null>(null)
   const [avisoEscala, setAvisoEscala] = useState<string | null>(null)
   const [comunicadosAberto, setComunicadosAberto] = useState(false)
+  const [agendasAberto, setAgendasAberto] = useState(false)
   const [comunicadoGerando, setComunicadoGerando] = useState<string | null>(null)
   const [comunicadoErro, setComunicadoErro] = useState<string | null>(null)
   const nomePostoCurto = useMemo(() => {
@@ -311,9 +313,9 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const fonteBloqueante = bloqueioFresco ?? avaliacaoCarregada
 
   /** Lê o lote do banco agora e diz se este relatório pode gravar sobre ele. Lança se a leitura falhar. */
-  const verificarRelatorioNoBanco = async (): Promise<{ pode: boolean; fresco: LoteCargaVT | null }> => {
+  const verificarRelatorioNoBanco = async (paraRetificacao = false): Promise<{ pode: boolean; fresco: LoteCargaVT | null }> => {
     const fresco = await repositorio.obterUltimoPorCompetencia(competenciaImportada ?? competencia)
-    if (fresco && fresco.status === 'rascunho') {
+    if (fresco && (fresco.status === 'rascunho' || paraRetificacao)) {
       const a = avaliarRelatorioNaTela(relatorioDaTela, fresco.fonte)
       if (a.bloquear) {
         setBloqueioFresco(a.fonteBanco)
@@ -327,6 +329,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const construirLote = async (
     extrasDoMes: readonly VtExtraMensal[] = extrasMes.extras,
     exclusoesDoMes: readonly VtExclusaoCarga[] = exclusoesMes.exclusoes,
+    retificacao = false,
   ): Promise<'rodou' | 'fila' | 'bloqueado'> => {
     // Trava síncrona: o salvamento automático e o clique em "Construir" podem disparar no mesmo
     // instante (antes de o estado `construindo` chegar à tela) e criariam DOIS rascunhos da mesma
@@ -340,14 +343,16 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     construindoRef.current = true
     setConstruindo(true)
     try {
-      const { pode, fresco } = await verificarRelatorioNoBanco()
+      const { pode, fresco } = await verificarRelatorioNoBanco(retificacao)
       if (!pode) return 'bloqueado'
-      // Parte do mês: rascunho aberto mantém a sua; senão vale a parte pedida em "Montar 2ª parte".
+      // Parte do mês: rascunho aberto mantém a sua; retificação mantém a parte confirmada;
+      // senão vale a parte pedida em "Montar 2ª parte".
       const emRascunho = lote?.status === 'rascunho'
-      const alvo = emRascunho
+      const emRetificacao = retificacao && lote?.status === 'confirmado'
+      const alvo = emRascunho || emRetificacao
         ? { parte: parteDoLote(lote!), aPartirDe: lote!.fonte.aPartirDe ?? null }
         : novaParteRef.current ?? { parte: 1, aPartirDe: null }
-      if (!emRascunho && lote && !novaParteRef.current) return 'bloqueado'
+      if (!emRascunho && !emRetificacao && lote && !novaParteRef.current) return 'bloqueado'
       const diasDaCarga = diasDaParte(dias, alvo.aPartirDe)
       // Erro de leitura dos extras aborta: nunca calcular sem o extra fingindo que ele não existe.
       if (extrasMes.erroLeitura) throw new Error(extrasMes.erroLeitura)
@@ -393,6 +398,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
         colaboradorIds: selecao.colaboradorIds,
         ...dominio,
         ajustesAnteriores,
+        ...(emRetificacao ? { loteSubstituidoId: lote.id } : {}),
       })
       if (alvo.parte > 1) setParteVista(alvo.parte)
     } catch (erro) {
@@ -611,6 +617,22 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     }
   }
 
+  const divergenciasPendentes = divergencias.filter(d =>
+    d.exigeAprovacao && !aprovacoes.some(a => a.colaboradorId === d.colaboradorId),
+  )
+
+  const aprovarDivergenciasRetificacao = async () => {
+    for (const divergencia of divergenciasPendentes) await aprovar(divergencia)
+  }
+
+  const confirmarRetificacao = async () => {
+    const confirmado = await substituir()
+    if (confirmado) {
+      await gravarParaFechamento(confirmado)
+      await carregar(competencia, parteDoLote(confirmado))
+    }
+  }
+
   // Comunicado de VT de UMA pessoa (28/11/2026): sai só do lote confirmado (snapshot).
   const baixarComunicadoDe = async (colaboradorId: string) => {
     if (!lote || lote.status !== 'confirmado') return
@@ -787,6 +809,23 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
               Confirmar lote
             </ModuleButton>
           )}
+          {lote?.status === 'confirmado' && podeGerenciar && (
+            <ModuleButton
+              size="sm"
+              variant="outline"
+              disabled={loading || construindo || !competenciaImportada || dias.length === 0 || !!fonteBloqueante}
+              onClick={() => void construirLote(extrasMes.extras, exclusoesMes.exclusoes, true)}
+            >
+              <RefreshCw className="size-4" />
+              {construindo ? 'Recalculando...' : 'Recalcular para retificação'}
+            </ModuleButton>
+          )}
+          {lote?.status === 'confirmado' && (
+            <ModuleButton size="sm" variant="outline" onClick={() => setAgendasAberto(true)}>
+              <FileText className="size-4" />
+              Agendas a reenviar
+            </ModuleButton>
+          )}
           {lote?.status === 'confirmado' && (
             <ModuleButton size="sm" variant="outline" disabled={gravandoFechamento} onClick={() => void gravarParaFechamento(lote)}>
               {gravandoFechamento ? 'Gravando...' : 'Gravar para o Fechamento'}
@@ -810,6 +849,30 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           </ModuleButton>
           {loading && <span className="text-[13px] text-muted-foreground">Processando...</span>}
         </div>
+
+        {lote?.status === 'rascunho' && lote.loteSubstituidoId && (
+          <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-[13px] text-amber-900" data-testid="retificacao-carga">
+            <p className="font-semibold">Retificação da carga: revise as divergências antes de substituir o lote confirmado</p>
+            <ul className="max-h-48 space-y-1 overflow-y-auto list-disc pl-5">
+              {divergencias.filter(d => d.exigeAprovacao).map(d => (
+                <li key={d.colaboradorId}>
+                  {nomes.get(d.colaboradorId) ?? d.colaboradorId}: {d.camposAlterados.join(', ')}
+                  {aprovacoes.some(a => a.colaboradorId === d.colaboradorId) ? ' — aprovada' : ''}
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap gap-2">
+              {divergenciasPendentes.length > 0 && (
+                <ModuleButton size="sm" variant="outline" disabled={loading} onClick={() => void aprovarDivergenciasRetificacao()}>
+                  Aprovar {divergenciasPendentes.length} divergência(s)
+                </ModuleButton>
+              )}
+              <ModuleButton size="sm" disabled={loading || divergenciasPendentes.length > 0} onClick={() => void confirmarRetificacao()}>
+                Confirmar substituição
+              </ModuleButton>
+            </div>
+          </div>
+        )}
 
         {erro && (
           <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
@@ -1193,6 +1256,17 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {lote?.status === 'confirmado' && agendasAberto && (
+        <VtAgendasReenvioDialog
+          open={agendasAberto}
+          onOpenChange={setAgendasAberto}
+          lote={lote}
+          nomes={nomes}
+          nomePosto={nomePostoCurto}
+          marcasEmMemoria={escala?.competencia === lote.competencia ? escala.porColaborador : null}
+          podeGerenciar={podeGerenciar}
+        />
+      )}
       {lote?.status === 'confirmado' && comunicadosAberto && (
         <VtComunicadosDialog
           open

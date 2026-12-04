@@ -3,6 +3,7 @@ import { ehCodigoLinhaMunicipalNiteroi } from '@/lib/vt/googleRoutes'
 import type { ModalTransporteVT, PernaItinerarioVT, SistemaTarifarioVT } from '@/lib/vt/contratosTarifarios'
 import { TARIFAS_DETRO_2026 } from '@/lib/vt/dados/tarifasDetro2026'
 import { normalizarLinha } from '@/lib/vt/motor/tarifas'
+import { parseValorCentavos } from '@/lib/vt/bilhetes'
 
 /**
  * Rota informada à mão pelo RH (25/11/2026): a gestora já sabe qual ônibus a pessoa usa.
@@ -30,6 +31,8 @@ export interface ConducaoManual {
   codigo?: string
   /** Trecho DETRO escolhido, quando a linha cobra por seção. */
   secao?: { secao: number; rotulo: string } | null
+  /** Valor digitado pelo RH para esta van, em R$ (só tipo = 'van'). */
+  valorVan?: string
 }
 
 /** Meios que a pessoa escolhe numa lista (não têm código de linha). */
@@ -168,7 +171,7 @@ export function construirAlternativaManual(e: EntradaRotaManual): AlternativaRot
       sentido: e.sentido,
       embarque: { local: 'Informado manualmente', dataHoraPrevista: embarquePresumido(e.dataServico, e.horaReferencia, i) },
       desembarque: { local: 'Informado manualmente', dataHoraPrevista: null },
-      tarifaCentavos: null,
+      tarifaCentavos: c.tipo === 'van' ? parseValorCentavos(c.valorVan ?? '') : null,
       tarifaVigenteDesde: null,
     }
     if (c.tipo !== 'linha') {

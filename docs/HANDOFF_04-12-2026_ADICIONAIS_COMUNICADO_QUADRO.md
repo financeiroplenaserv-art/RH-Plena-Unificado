@@ -117,3 +117,31 @@ Pendências de VT, fora deste pacote:
 - Não exibir o ano de nascimento no cartaz.
 - Não apagar arquivos não rastreados alheios ao limpar a árvore.
 - Deploy somente a partir da `main` limpa e somente quando houver mudança real de código.
+
+## 7. Atualização posterior — valor de van por colaborador (em implementação local)
+
+A gestora pediu que o preço da van seja por colaborador, porque as vans mudam de valor. Foi implementado em 04/12/2026, **ainda sem commit e sem deploy**:
+
+- a rota manual tem "Valor da van (R$) — este colaborador" em cada condução de van;
+- a volta espelhada herda o preço da ida e pode ser editada;
+- o valor fica em `PernaItinerarioVT.tarifaCentavos`, na evidência e no hash, sem migration;
+- van sem preço continua indeterminada e não pode ser salva;
+- "Extra/dia" não deve ser usado para isso;
+- teste confirmado: R$ 4,90 por sentido = R$ 9,80/dia; outro colaborador conserva preço diferente.
+
+Arquivos: `src/lib/vt/rotaManual.ts`, `src/pages/vt/VtRotaManual.tsx`, `src/lib/vt/motor/tipos.ts`, `adaptadorItinerario.ts` e `precificarPerna.ts`. Testes: `src/lib/vt/rotaManual.test.ts` e `src/pages/vt/VtRevisaoRota.manual.test.tsx`. Na implementação: 76 testes focados e depois todos os 679 testes do VT passaram; TypeScript, build e lint escopado passaram. A regra também está em `docs/VT_REGRAS_TARIFARIAS.md` §7 e no `AGENTS.md`.
+
+## 8. Atualização posterior — central de agendas a reenviar (em implementação local)
+
+Foi aprovada e implementada a opção de versionar envios por colaborador. **A migration 185 foi aplicada via Management API em 04/12/2026; commit e deploy ainda não realizados.**
+
+- `src/lib/vt/agendaComunicado.ts`: snapshot sem CPF e comparação última agenda enviada × lote confirmado atual. Situações: sem envio, inalterada, alterada e retirada. Motivos por data: posto, tarifa, dias, trajeto, necessidade, ajustes/extras e total. Reverter ao enviado elimina a pendência.
+- `src/pages/vt/VtAgendasReenvioDialog.tsx`: central "Agendas a reenviar". Alteradas/retiradas vêm selecionadas; sem envio não é acusado como alteração. Permite formar a linha de base com "Marcar como enviada" e gerar PDF de retificação só dos selecionados. Só grava envio de páginas realmente geradas; pessoa sem CPF/falha fica de fora e continua pendente.
+- `src/pages/vt/VtLoteCargaReal.tsx`: botão "Recalcular para retificação" cria a substituição; o operador aprova as divergências e confirma a substituição antes de reenviar.
+- `src/pages/vt/VtComunicadosDialog.tsx`: o fluxo antigo de PDF único e ZIP também registra envio. Sem a migration 185, cai no comportamento antigo e avisa que não registrou.
+- `src/lib/vt/comunicadoVtDados.ts`: opção `incluirRetiradas` gera a página com R$ 0,00 de quem saiu da carga.
+- Migration 185: `vt_comunicado_envios` e `vt_comunicado_envio_itens`, histórico por competência+parte e pessoa, revisões sequenciais, snapshot/hash e nome/hash do arquivo. SELECT autenticado; escrita só pela RPC `vt_registrar_envio_comunicados` (lote confirmado, advisory lock e transação). Escrita direta revogada, anon sem acesso, auditoria. Suíte SQL com rollback passou, inclusive retirada e nome customizado de ZIP. Backup em `dados-locais/backup_vt_185_2026-12-04/`.
+- **Periodicidade confirmada pela gestora: só dezembro/2026 usa carga quinzenal. Os demais meses são mensais, parte 1; nenhuma parte é criada automaticamente.** O histórico separa as partes de dezembro.
+- Testes: 12 focados nos fluxos novos e, após a integração, **690 testes do VT** passaram; TypeScript, lint escopado e build passaram. Uma execução teve a oscilação já conhecida em `VtLoteCargaReal.test.tsx` e a repetição passou por completo.
+
+A migration 185 já está aplicada e verificada (`verificacao_aplicacao.json`: 1 policy por tabela, SELECT autenticado, escrita direta bloqueada, RPC sem anon, 0 U+FFFD, 0 envios/itens). Falta apenas publicar o frontend. No primeiro uso, marcar a agenda atual como enviada para formar a linha de base; não tratar todo mundo como "modificado".

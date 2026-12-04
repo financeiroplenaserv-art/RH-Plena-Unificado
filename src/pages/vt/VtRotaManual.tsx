@@ -72,6 +72,8 @@ function EditorSentido({ sentido, titulo, conducoes, somenteLeitura, calculo, pr
   }
   const definirSecao = (id: string, secao: ConducaoManual['secao']) =>
     onChange(conducoes.map((c) => (c.id === id ? { ...c, secao } : c)))
+  const definirValorVan = (id: string, valorVan: string) =>
+    onChange(conducoes.map((c) => (c.id === id ? { ...c, valorVan } : c)))
 
   const valor = calculo?.resultado.valorCentavos ?? null
 
@@ -117,6 +119,20 @@ function EditorSentido({ sentido, titulo, conducoes, somenteLeitura, calculo, pr
                     </span>
                   )}
                 </div>
+                {c.tipo === 'van' && !somenteLeitura && (
+                  <label className="mt-2 block text-[12px] font-semibold">
+                    Valor da van (R$) — este colaborador
+                    <Input
+                      aria-label={`Valor da van (R$) (${rotuloSentido})`}
+                      className="mt-1 h-8 w-36"
+                      inputMode="decimal"
+                      placeholder="Ex.: 4,90"
+                      value={c.valorVan ?? ''}
+                      disabled={disabled}
+                      onChange={(e) => definirValorVan(c.id, e.target.value)}
+                    />
+                  </label>
+                )}
                 {opcoesSecao.length > 0 && (
                   <label className="mt-2 flex flex-wrap items-center gap-2 text-[13px]">
                     <span className="font-semibold">Trecho pago — linha {info.titulo}</span>

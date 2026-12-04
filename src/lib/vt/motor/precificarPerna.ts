@@ -126,6 +126,20 @@ export function precificarPerna(
     }
   }
 
+  if (perna.modal === 'van' && Number.isInteger(perna.tarifaCentavos) && (perna.tarifaCentavos ?? -1) >= 0) {
+    const valor = perna.tarifaCentavos!
+    return {
+      ...base,
+      valorCentavos: valor,
+      valorCheiaCentavos: valor,
+      pendenciasIndeterminado: [],
+      passo: {
+        regra: 'Regra VT — tarifa de van informada pelo RH na rota manual',
+        texto: `${rotulo}: ${reais(valor)}, valor informado pelo RH para este colaborador.`,
+      },
+    }
+  }
+
   const busca = buscarTarifaModal(perna.modal, dataServico)
   if (busca.tipo === 'sem_tarifa') {
     const ehBarca = perna.modal === 'barca'

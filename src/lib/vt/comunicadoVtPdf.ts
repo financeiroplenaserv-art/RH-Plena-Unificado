@@ -450,19 +450,31 @@ export async function baixarComunicadoPdf(c: ComunicadoVt): Promise<void> {
   baixarBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), c.nomeArquivo)
 }
 
+export function baixarPdfComunicadosBytes(bytes: Uint8Array, nomeArquivo: string): void {
+  baixarBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), nomeArquivo)
+}
+
 /** Um PDF único (uma página por pessoa) `comunicados-vt_<AAAA-MM>.pdf`. */
 export async function baixarComunicadosPdfUnico(comunicados: ComunicadoVt[], competencia: string, parte = 1): Promise<void> {
   const bytes = await gerarPdfComunicadosEmLote(comunicados)
   baixarBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), nomePdfComunicados(competencia, parte))
 }
 
-/** Um PDF por pessoa num .zip `comunicados-vt_<AAAA-MM>.zip`. */
-export async function baixarComunicadosZip(comunicados: ComunicadoVt[], competencia: string, parte = 1): Promise<void> {
+export async function gerarZipComunicados(comunicados: ComunicadoVt[]): Promise<Uint8Array> {
   const nomes = nomesUnicos(comunicados.map((c) => c.nomeArquivo))
   const arquivos = []
   for (let i = 0; i < comunicados.length; i++) {
     arquivos.push({ nome: nomes[i], dados: await gerarComunicadoPdf(comunicados[i]) })
   }
-  const zip = montarZip(arquivos)
-  baixarBlob(new Blob([zip as BlobPart], { type: 'application/zip' }), nomeZipComunicados(competencia, parte))
+  return montarZip(arquivos)
+}
+
+export function baixarZipComunicadosBytes(bytes: Uint8Array, nomeArquivo: string): void {
+  baixarBlob(new Blob([bytes as BlobPart], { type: 'application/zip' }), nomeArquivo)
+}
+
+/** Um PDF por pessoa num .zip `comunicados-vt_<AAAA-MM>.zip`. */
+export async function baixarComunicadosZip(comunicados: ComunicadoVt[], competencia: string, parte = 1): Promise<void> {
+  const bytes = await gerarZipComunicados(comunicados)
+  baixarZipComunicadosBytes(bytes, nomeZipComunicados(competencia, parte))
 }

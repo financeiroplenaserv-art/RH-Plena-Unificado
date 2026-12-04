@@ -342,3 +342,26 @@ export interface VtLoteAprovacao {
   aprovada_por: string
   aprovada_em: string
 }
+
+/** Lote de comunicados enviados (migration 185). */
+export interface VtComunicadoEnvioRow {
+  id: string
+  competencia: string
+  parte: number
+  revisao: number
+  lote_id: string
+  tipo: 'comunicado' | 'registro_manual'
+  arquivo_nome: string
+  arquivo_sha256: string | null
+  enviado_por: string | null
+  enviado_em: string
+}
+
+/** Snapshot de uma pessoa num envio (migration 185). */
+export interface VtComunicadoEnvioItemRow {
+  id: string
+  envio_id: string
+  colaborador_id: string
+  conteudo_hash: string
+  snapshot: import('@/lib/vt/agendaComunicado').SnapshotAgendaComunicado
+}

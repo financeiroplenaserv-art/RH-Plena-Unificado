@@ -241,6 +241,15 @@ Não tratar os dois como uma única tarifa. Não retornar “sem integração”
 
 O bilhete operacional “TREM” da Plena precisa de revisão de preço e significado antes de qualquer alteração de dados.
 
+### Vans — tarifa por colaborador (decisão da gestora, 04/12/2026)
+
+- Van **não tem tarifa global**: o RH informa o valor de cada condução de van na rota manual daquele colaborador, em R$ por sentido.
+- A volta criada como espelho da ida herda o mesmo valor, mas pode ser editada separadamente.
+- O valor vai em `PernaItinerarioVT.tarifaCentavos`, portanto fica na evidência do itinerário e entra no hash e no custo confirmado. Não exige migration e não altera o preço de outro colaborador.
+- Van sem valor continua indeterminada e não pode ser confirmada. Não usar "Extra/dia" como substituto: o extra soma um valor ao dia e não precifica a condução.
+- Exemplo validado: van de R$ 4,90 na ida e na volta = **R$ 9,80/dia**. Outro colaborador pode ter outro valor.
+- Implementação: `src/lib/vt/rotaManual.ts`, `src/pages/vt/VtRotaManual.tsx`, `src/lib/vt/motor/adaptadorItinerario.ts` e `precificarPerna.ts`. A tarifa manual não cria nem presume integração que a regra não descreve.
+
 ## 8. Dados mínimos para automatizar uma sugestão
 
 Por sentido e por perna:

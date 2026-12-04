@@ -14,7 +14,15 @@ import { formatarCentavos } from '@/lib/vt/bilhetes'
 import { filtrarPorBusca, nomePdfComunicados, nomeZipComunicados } from '@/lib/vt/comunicadoVt'
 import { parteDoLote } from '@/lib/vt/partesLote'
 import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
-import { baixarComunicadosPdfUnico, baixarComunicadosZip } from '@/lib/vt/comunicadoVtPdf'
+import {
+  baixarComunicadosPdfUnico,
+  baixarComunicadosZip,
+  baixarPdfComunicadosBytes,
+  baixarZipComunicadosBytes,
+  gerarPdfComunicadosEmLote,
+  gerarZipComunicados,
+} from '@/lib/vt/comunicadoVtPdf'
+import { RepositorioAgendaComunicado, hashArquivoAgenda } from '@/lib/vt/repositorioAgendaComunicado'
 import type { DiasEscalaVt } from '@/lib/vt/calendarioEscala'
 import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
 
@@ -40,6 +48,7 @@ export function VtComunicadosDialog({ open, onOpenChange, lote, nomes, nomePosto
         .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
     [lote, nomes],
   )
+  const repositorio = useMemo(() => new RepositorioAgendaComunicado(), [])
   const [desmarcados, setDesmarcados] = useState<Set<string>>(() => new Set())
   const [busca, setBusca] = useState('')
   const [gerando, setGerando] = useState(false)
@@ -61,13 +70,25 @@ export function VtComunicadosDialog({ open, onOpenChange, lote, nomes, nomePosto
     try {
       const { comunicados, falhas } = await carregarComunicados(lote, marcados.map((p) => p.id), nomePosto, marcasEmMemoria)
       const parte = parteDoLote(lote)
-      if (comunicados.length > 0) {
-        if (formato === 'pdf') await baixarComunicadosPdfUnico(comunicados, lote.competencia, parte)
-        else await baixarComunicadosZip(comunicados, lote.competencia, parte)
-      }
       const arquivo = formato === 'pdf' ? nomePdfComunicados(lote.competencia, parte) : nomeZipComunicados(lote.competencia, parte)
+      let detalheRegistro = ''
+      if (comunicados.length > 0) {
+        const bytes = formato === 'pdf' ? await gerarPdfComunicadosEmLote(comunicados) : await gerarZipComunicados(comunicados)
+        try {
+          const idsGerados = comunicados.map(c => c.colaborador.id).filter((id): id is string => !!id)
+          const hash = await hashArquivoAgenda(bytes)
+          await repositorio.registrar(lote, idsGerados, 'comunicado', hash, arquivo)
+          if (formato === 'pdf') baixarPdfComunicadosBytes(bytes, arquivo)
+          else baixarZipComunicadosBytes(bytes, arquivo)
+          detalheRegistro = ' Envio registrado no histórico.'
+        } catch (erroRegistro) {
+          if (formato === 'pdf') await baixarComunicadosPdfUnico(comunicados, lote.competencia, parte)
+          else await baixarComunicadosZip(comunicados, lote.competencia, parte)
+          detalheRegistro = ` O arquivo foi gerado, mas o envio NÃO foi registrado: ${erroRegistro instanceof Error ? erroRegistro.message : 'erro desconhecido'}.`
+        }
+      }
       const fora = falhas.length > 0 ? ` Ficaram de fora ${falhas.length}: ${falhas.map((f) => `${f.nome} (${f.motivo})`).join('; ')}.` : ''
-      setMensagem({ ok: falhas.length === 0, texto: `${comunicados.length} comunicado(s) no arquivo ${arquivo}.${fora}` })
+      setMensagem({ ok: falhas.length === 0, texto: `${comunicados.length} comunicado(s) no arquivo ${arquivo}.${detalheRegistro}${fora}` })
     } catch (erro) {
       setMensagem({ ok: false, texto: erro instanceof Error ? erro.message : 'Erro ao gerar os comunicados.' })
     } finally {
