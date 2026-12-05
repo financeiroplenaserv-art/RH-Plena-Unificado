@@ -35,6 +35,7 @@ import {
 } from '@/lib/vt/trajetos'
 import { avisoCidadeDivergeDoCep, enderecoSemRua, linkGoogleMapsTransito, precisaoDoEndereco, textoDestinoPosto, textoOrigemCasa } from '@/lib/vt/enderecos'
 import { VtRevisaoRota } from '@/pages/vt/VtRevisaoRota'
+import { ColunasTabela } from './ColunasTabela'
 import { RepositorioItinerarioSupabase } from '@/lib/vt/repositorioItinerarioSupabase'
 import type { DecisaoRotaResumo } from '@/lib/vt/rotasAConfirmar'
 import { linhasOrcadasDoItinerario, type LinhasOrcadasVT } from '@/lib/vt/linhasOrcadas'
@@ -149,6 +150,7 @@ export function VtTrajetosTab({
   const [filtroPosto, setFiltroPosto] = useState('')
   // Linhas orçadas (evidência salva) por trajeto, carregadas em lote.
   const [linhasOrcadas, setLinhasOrcadas] = useState<Map<string, LinhasOrcadasVT>>(new Map())
+  const [situacaoEvidencias, setSituacaoEvidencias] = useState<'carregando' | 'pronta' | 'erro'>('carregando')
   const [resumoDecisoes, setResumoDecisoes] = useState<Map<string, DecisaoRotaResumo>>(new Map())
   // Confirmada = revisão de rota mais recente confirmada com itinerário e preço; sem revisão, vale o trajeto legado.
   const linhaConfirmada = (linha: { trajeto?: { id: string; status: string } | null }) => {
@@ -171,8 +173,10 @@ export function VtTrajetosTab({
     const ids = chaveTrajetos ? chaveTrajetos.split(',') : []
     if (ids.length === 0) {
       setLinhasOrcadas(new Map())
+      setSituacaoEvidencias('pronta')
       return
     }
+    setSituacaoEvidencias('carregando')
     const repositorio = new RepositorioItinerarioSupabase()
     // Situação e preço da revisão de rota mais recente: valem sobre o trajeto
     // legado (que fica 'sugerido' e sem bilhete quando nasce pela revisão).
@@ -193,11 +197,14 @@ export function VtTrajetosTab({
           if (linhas) mapa.set(trajetoId, linhas)
         }
         setLinhasOrcadas(mapa)
+        setSituacaoEvidencias('pronta')
       })
       .catch((erro) => {
-        // Informativo: sem a evidência a tela cai no bilhete legado.
         console.error('Erro ao carregar as linhas orçadas dos trajetos', erro)
-        if (ativo) setLinhasOrcadas(new Map())
+        if (ativo) {
+          setLinhasOrcadas(new Map())
+          setSituacaoEvidencias('erro')
+        }
       })
     return () => {
       ativo = false
@@ -574,16 +581,17 @@ export function VtTrajetosTab({
           />
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[1100px] table-fixed text-sm">
+              <ColunasTabela larguras={['20%', '17%', '22%', '12%', '9%', '10%', '10%']} />
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  <th className="w-[20%] px-3 py-3">Colaborador</th>
-                  <th className="w-[20%] px-3 py-3">Posto</th>
-                  <th className="w-[22%] px-3 py-3">Bilhete</th>
-                  <th className="w-[10%] whitespace-nowrap px-3 py-3">BU na Riocard</th>
-                  <th className="w-[8%] whitespace-nowrap px-3 py-3 text-right">Custo/dia</th>
-                  <th className="w-[10%] whitespace-nowrap px-3 py-3">Status</th>
-                  <th className="w-[10%] whitespace-nowrap px-3 py-3 text-right">Ações</th>
+                  <th className="px-3 py-3">Colaborador</th>
+                  <th className="px-3 py-3">Posto</th>
+                  <th className="px-3 py-3">Bilhete</th>
+                  <th className="whitespace-nowrap px-3 py-3">BU na Riocard</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Custo/dia</th>
+                  <th className="whitespace-nowrap px-3 py-3">Status</th>
+                  <th className="whitespace-nowrap px-3 py-3 text-right">Ações</th>
                 </tr>
               </thead>
               <tbody>
@@ -711,9 +719,13 @@ export function VtTrajetosTab({
                               <span className="font-medium text-foreground" title={orcado ? 'Linhas do itinerário salvo (revisão com Google)' : undefined}>
                                 {orcado
                                   ? orcado.texto
-                                  : valores.b1
-                                    ? bilhetes.find((bilhete) => bilhete.id === valores.b1)?.nome ?? 'Bilhete não encontrado'
-                                    : 'Rota ainda não cadastrada para este posto'}
+                                  : revisao?.itinerarioId
+                                    ? situacaoEvidencias === 'carregando'
+                                      ? 'Carregando itinerário...'
+                                      : 'Itinerário salvo — linhas indisponíveis'
+                                    : valores.b1
+                                      ? bilhetes.find((bilhete) => bilhete.id === valores.b1)?.nome ?? 'Bilhete não encontrado'
+                                      : 'Rota ainda não cadastrada para este posto'}
                               </span>
                               {orcado && orcado.valorDiaCentavos !== null && custoRevisado == null && (
                                 <span className="text-muted-foreground" title="Valor do dia calculado pelo motor para as linhas orçadas">

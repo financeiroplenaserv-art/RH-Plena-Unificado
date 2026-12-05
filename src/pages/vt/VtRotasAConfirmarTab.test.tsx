@@ -4,10 +4,13 @@ import { MemoryRouter } from 'react-router-dom'
 import type { VtColaborador, VtDepartamento, VtTrajetoComDetalhes } from '@/hooks/useVt'
 import type { DecisaoRotaResumo } from '@/lib/vt/rotasAConfirmar'
 
-const decisoes = vi.hoisted(() => ({ mapa: new Map<string, unknown>() }))
+const decisoes = vi.hoisted(() => ({ mapa: new Map<string, unknown>(), falha: false }))
 vi.mock('@/lib/vt/repositorioItinerarioSupabase', () => ({
   RepositorioItinerarioSupabase: class {
-    buscarResumoDecisoesPorTrajetos = vi.fn().mockImplementation(async () => decisoes.mapa)
+    buscarResumoDecisoesPorTrajetos = vi.fn().mockImplementation(async () => {
+      if (decisoes.falha) throw new Error('falha ao ler decisões')
+      return decisoes.mapa
+    })
   },
 }))
 const apoio = vi.hoisted(() => ({
@@ -66,6 +69,7 @@ describe('VtRotasAConfirmarTab', () => {
   beforeEach(() => {
     apoio.dados = { exigencias: [], origemConfirmada: new Map() }
     apoio.falha = false
+    decisoes.falha = false
     criar.fn.mockReset()
   })
 
@@ -73,8 +77,10 @@ describe('VtRotasAConfirmarTab', () => {
     decisoes.mapa = new Map<string, DecisaoRotaResumo>([['t1', { status: 'sugerida', itinerarioId: 'it', custoDiarioCentavos: 1120 }]])
     montar()
     expect(await screen.findByText(/3 rotas a confirmar — 1 sugeridas, 0 com endereço novo, 1 antigas, 1 sem rota/)).toBeInTheDocument()
-    expect(screen.getByText('Rota sugerida — falta confirmar')).toBeInTheDocument()
-    expect(screen.getByText('Sem rota cadastrada')).toBeInTheDocument()
+    expect(screen.getByText('Há uma sugestão de rota entre a residência e POSTO A, mas ela ainda não foi confirmada pelo RH.')).toBeInTheDocument()
+    expect(screen.getByText('Ainda não há rota entre a residência e o POSTO A.')).toBeInTheDocument()
+    expect(screen.queryByText(/Use “Criar e revisar” para informar ida, volta e valor/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Posto principal do cadastro da pessoa')).not.toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: /Revisar/ })[0])
     expect(await screen.findByTestId('painel-revisao')).toHaveTextContent('t1')
   })
@@ -84,6 +90,18 @@ describe('VtRotasAConfirmarTab', () => {
     montar(false)
     await screen.findByText(/rotas a confirmar —/)
     for (const b of screen.getAllByRole('button', { name: /Revisar/ })) expect(b).toBeDisabled()
+  })
+
+  it('falha ao carregar decisões não transforma todas as pessoas em "sem rota"', async () => {
+    decisoes.falha = true
+    montar()
+
+    expect(await screen.findByText(/A lista não foi montada para não marcar pessoas como “sem rota” por engano/)).toBeInTheDocument()
+    expect(screen.queryByText('Sem rota cadastrada')).not.toBeInTheDocument()
+
+    decisoes.falha = false
+    fireEvent.click(screen.getByRole('button', { name: 'Tentar novamente' }))
+    expect(await screen.findByText(/3 rotas a confirmar/)).toBeInTheDocument()
   })
 
   it('mostra o estado vazio quando tudo está confirmado', async () => {
@@ -100,6 +118,7 @@ describe('VtRotasAConfirmarTab — criar trajeto, escala do mês e endereço', (
   beforeEach(() => {
     apoio.dados = { exigencias: [], origemConfirmada: new Map() }
     apoio.falha = false
+    decisoes.falha = false
     criar.fn.mockReset()
   })
 
@@ -122,9 +141,13 @@ describe('VtRotasAConfirmarTab — criar trajeto, escala do mês e endereço', (
     montar()
     expect(await screen.findByText('Escala de dezembro: 8 dias em POSTO A')).toBeInTheDocument()
     expect(screen.getByText(/A carga do mês precisa de 1/)).toBeInTheDocument()
+    expect(screen.getByText('Ana')).toBeInTheDocument()
+    expect(screen.getByText('Carla')).toBeInTheDocument()
+    expect(screen.getByLabelText(/Só o que a carga do mês precisa/)).not.toBeChecked()
     fireEvent.click(screen.getByLabelText(/Só o que a carga do mês precisa/))
     await waitFor(() => expect(screen.queryByText('Carla')).not.toBeInTheDocument())
     expect(screen.getByText('Ana')).toBeInTheDocument()
+    expect(screen.getByText(/Exibindo 1\. A carga do mês precisa de 1/)).toBeInTheDocument()
   })
 
   it('rota confirmada com endereço novo volta à fila mostrando antes e agora e avisando que a antiga vale', async () => {
@@ -137,7 +160,7 @@ describe('VtRotasAConfirmarTab — criar trajeto, escala do mês e endereço', (
       origemConfirmada: new Map([['t1', 'Rua Velha, 7, Centro, Niterói']]),
     }
     montar(true, [colab('1', 'Ana'), colab('2', 'Bia')])
-    expect(await screen.findByText('Endereço mudou — revisar a rota')).toBeInTheDocument()
+    expect(await screen.findByText('O endereço residencial mudou; a rota para POSTO A precisa ser revista.')).toBeInTheDocument()
     expect(screen.getByText(/Rua Velha, 7, Centro, Niterói/)).toBeInTheDocument()
     expect(screen.getByText(/A rota antiga continua valendo até você revisar/)).toBeInTheDocument()
     expect(screen.queryByText('Bia')).not.toBeInTheDocument()

@@ -17,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { StatusBadge } from '@/components/corh/StatusBadge'
 import { EmptyState } from '@/components/corh/EmptyState'
 import { ModuleButton, ModuleCard } from '@/components/layout/ModuleShell'
 import { RepositorioItinerarioSupabase } from '@/lib/vt/repositorioItinerarioSupabase'
@@ -33,6 +32,7 @@ import {
   montarRotasAConfirmar,
   proximaRotaRevisavel,
   revisaoConfirmada,
+  MOTIVO_POSTO_PRINCIPAL,
   TODOS_OS_POSTOS,
   type DecisaoRotaResumo,
   type ItemRotaAConfirmar,
@@ -40,6 +40,7 @@ import {
 } from '@/lib/vt/rotasAConfirmar'
 import { VtRevisaoRota } from '@/pages/vt/VtRevisaoRota'
 import type { VtColaborador, VtDepartamento, VtTrajetoComDetalhes } from '@/hooks/useVt'
+import { ColunasTabela } from './ColunasTabela'
 
 // Aba "Rotas a confirmar" (21/11/2026): fila dos optantes cujo trajeto ainda não
 // tem a rota revisada e confirmada. Fica numa aba própria (e não como filtro da
@@ -57,11 +58,17 @@ interface VtRotasAConfirmarTabProps {
   recarregarTrajetos: () => Promise<boolean>
 }
 
-const VARIANTE_MOTIVO: Record<MotivoRotaAConfirmar, 'info' | 'warning' | 'neutral'> = {
-  sugerida: 'info',
-  endereco_mudou: 'warning',
-  antiga: 'warning',
-  sem_rota: 'neutral',
+function explicarPendencia(item: ItemRotaAConfirmar): string {
+  if (item.motivo === 'sem_rota') {
+    return `Ainda não há rota entre a residência e o ${item.nomePosto}.`
+  }
+  if (item.motivo === 'sugerida') {
+    return `Há uma sugestão de rota entre a residência e ${item.nomePosto}, mas ela ainda não foi confirmada pelo RH.`
+  }
+  if (item.motivo === 'antiga') {
+    return `A rota entre a residência e ${item.nomePosto} foi criada no modelo antigo e precisa ser revisada.`
+  }
+  return `O endereço residencial mudou; a rota para ${item.nomePosto} precisa ser revista.`
 }
 
 export function VtRotasAConfirmarTab({
@@ -74,6 +81,7 @@ export function VtRotasAConfirmarTab({
   recarregarTrajetos,
 }: VtRotasAConfirmarTabProps) {
   const [decisoes, setDecisoes] = useState<Map<string, DecisaoRotaResumo> | null>(null)
+  const [erroDecisoes, setErroDecisoes] = useState(false)
   const [recarga, setRecarga] = useState(0)
   const [busca, setBusca] = useState('')
   const [postoId, setPostoId] = useState(TODOS_OS_POSTOS)
@@ -87,6 +95,8 @@ export function VtRotasAConfirmarTab({
   useEffect(() => {
     let ativo = true
     const ids = chaveTrajetos ? chaveTrajetos.split(',') : []
+    setDecisoes(null)
+    setErroDecisoes(false)
     new RepositorioItinerarioSupabase()
       .buscarResumoDecisoesPorTrajetos(ids)
       .then((mapa) => {
@@ -95,7 +105,10 @@ export function VtRotasAConfirmarTab({
       .catch((erro) => {
         console.error('Erro ao carregar as decisões dos trajetos', erro)
         toast.error('Não foi possível carregar a situação das rotas')
-        if (ativo) setDecisoes(new Map())
+        if (ativo) {
+          setDecisoes(new Map())
+          setErroDecisoes(true)
+        }
       })
     return () => {
       ativo = false
@@ -251,11 +264,8 @@ export function VtRotasAConfirmarTab({
     <div className="space-y-4">
       <ModuleCard>
         <p className="text-[13px] text-muted-foreground">
-          Fila dos optantes que ainda precisam ter a <strong>rota real</strong> revisada e confirmada, no posto
-          principal e nos postos que a escala do mês exige (coberturas, treinamentos e escala).
-          Abra <strong>Revisar</strong>, escolha a ida e a volta e confirme o trajeto e o preço. Quem já tem
-          rota sugerida aparece logo depois do que a carga do mês precisa: só falta confirmar. Quem não tem rota
-          cadastrada ganha o trajeto ao abrir. Nada é confirmado sozinho.
+          Revise ida, volta e valor para liberar o cálculo da carga. Cada linha indica o posto e o motivo da pendência;
+          nada é confirmado automaticamente.
         </p>
       </ModuleCard>
 
@@ -264,7 +274,7 @@ export function VtRotasAConfirmarTab({
         description={
           carregando
             ? 'Carregando...'
-            : `${itens.length} ${itens.length === 1 ? 'rota a confirmar' : 'rotas a confirmar'} — ${contagem.sugerida} sugeridas, ${contagem.endereco_mudou} com endereço novo, ${contagem.antiga} antigas, ${contagem.sem_rota} sem rota. A carga do mês precisa de ${precisamDaCarga}.`
+            : `${itens.length} ${itens.length === 1 ? 'rota a confirmar' : 'rotas a confirmar'} — ${contagem.sugerida} sugeridas, ${contagem.endereco_mudou} com endereço novo, ${contagem.antiga} antigas, ${contagem.sem_rota} sem rota. Exibindo ${filtrados.length}. A carga do mês precisa de ${precisamDaCarga}.`
         }
       >
         <div className="mb-4 grid gap-3 sm:grid-cols-[1fr_16rem_auto] sm:items-end">
@@ -304,7 +314,14 @@ export function VtRotasAConfirmarTab({
           </label>
         </div>
 
-        {filtrados.length === 0 ? (
+        {erroDecisoes ? (
+          <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800">
+            <p>Não foi possível carregar a situação das rotas. A lista não foi montada para não marcar pessoas como “sem rota” por engano.</p>
+            <ModuleButton size="sm" variant="outline" className="mt-3" onClick={atualizar}>
+              Tentar novamente
+            </ModuleButton>
+          </div>
+        ) : filtrados.length === 0 ? (
           <EmptyState
             icon={<CheckCircle2 className="size-6" />}
             description={
@@ -312,12 +329,15 @@ export function VtRotasAConfirmarTab({
                 ? 'Carregando rotas...'
                 : itens.length === 0
                   ? 'Nenhuma rota a confirmar. Todas as rotas dos optantes estão revisadas.'
-                  : 'Nenhuma rota encontrada com esses filtros.'
+                  : soCarga
+                    ? 'Nenhuma rota pendente para a carga deste mês. Desmarque o filtro para ver as outras.'
+                    : 'Nenhuma rota encontrada com esses filtros.'
             }
           />
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[900px] table-fixed text-sm">
+              <ColunasTabela larguras={['28%', '17%', '38%', '17%']} />
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-3 py-3">Colaborador</th>
@@ -332,12 +352,10 @@ export function VtRotasAConfirmarTab({
                     <td className="px-3 py-2.5 align-top font-medium text-foreground">{item.nome}</td>
                     <td className="px-3 py-2.5 align-top text-muted-foreground">{item.nomePosto}</td>
                     <td className="px-3 py-2.5 align-top">
-                      <StatusBadge variant={VARIANTE_MOTIVO[item.motivo]} dot={false}>
-                        {item.rotulo}
-                      </StatusBadge>
-                      {item.motivos.length > 0 && (
-                        <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
-                          {item.motivos.map((m) => (
+                      <p className="text-[13px] text-foreground">{explicarPendencia(item)}</p>
+                      {item.motivos.some((m) => m !== MOTIVO_POSTO_PRINCIPAL) && (
+                        <ul className="mt-1.5 space-y-0.5 text-[12px] text-muted-foreground">
+                          {item.motivos.filter((m) => m !== MOTIVO_POSTO_PRINCIPAL).map((m) => (
                             <li key={m}>{m}</li>
                           ))}
                         </ul>

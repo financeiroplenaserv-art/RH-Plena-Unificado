@@ -7,7 +7,6 @@ import { useAuth } from '@/hooks/useAuth'
 import { useVt } from '@/hooks/useVt'
 import { useCarteiraFeristas } from '@/hooks/useCarteiraFeristas'
 import { podeGerenciarVT, podeVerCPFCompleto, podeVisualizarVT, verificarPermissao } from '@/lib/permissoes'
-import type { FiltroConferenciaSeis } from '@/lib/vt/conferenciaSeis'
 import { VtColaboradoresTab } from './VtColaboradoresTab'
 import { VtTrajetosTab } from './VtTrajetosTab'
 import { VtRotasAConfirmarTab } from './VtRotasAConfirmarTab'
@@ -50,10 +49,6 @@ export function VtPage() {
     return <Navigate to="/" replace />
   }
 
-  // "Ver quem" da aba Carga leva à lista já filtrada pela conferência dos 6%.
-  const estadoRota = location.state as { filtroConferencia?: FiltroConferenciaSeis } | null
-  const filtroConferenciaInicial = estadoRota?.filtroConferencia ?? 'todos'
-
   const podeGerenciar = podeGerenciarVT(user.nivel_acesso)
   const podeVisualizar = podeVisualizarVT(user.nivel_acesso)
   if (!podeVisualizar && !podeGerenciar) {
@@ -93,9 +88,6 @@ export function VtPage() {
           loading={vt.loading}
           podeGerenciar={podeGerenciar}
           salvarVtColaborador={vt.salvarVtColaborador}
-          salvarExcecaoTarifaCheia={vt.salvarExcecaoTarifaCheia}
-          registrarConferenciaSeis={vt.registrarConferenciaSeis}
-          filtroConferenciaInicial={filtroConferenciaInicial}
           ehFerista={carteira.ehFerista}
           podeVerCpf={podeVerCpf}
         />

@@ -34,6 +34,7 @@ import { useVtCarga, type ResultadoCargaColaborador } from '@/hooks/useVtCarga'
 import { useVtCoberturas } from '@/hooks/useVtCoberturas'
 import { InstrucoesCarga } from '@/pages/vt/InstrucoesArquivosVt'
 import { VtLoteCargaReal } from '@/pages/vt/VtLoteCargaReal'
+import { ColunasTabela } from './ColunasTabela'
 import type { VtColaborador, VtDepartamento } from '@/hooks/useVt'
 import type { TipoCoberturaVT, VtBilhete, VtCobertura, VtTrajeto } from '@/types/vt'
 
@@ -714,7 +715,8 @@ export function VtCargaTab({
         ) : (
           <>
             <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full min-w-[1000px] table-fixed text-sm">
+                <ColunasTabela larguras={podeGerenciar ? ['21%', '15%', '17%', '25%', '22%'] : ['28%', '20%', '20%', '32%']} />
                 <thead>
                   <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <th className="px-4 py-2.5">Titular</th>
@@ -891,7 +893,8 @@ export function VtCargaTab({
         </div>
         {mostrarTodosGeral && (
           <div className="mt-3 overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[800px] table-fixed text-sm">
+              <ColunasTabela larguras={['36%', '17%', '20%', '27%']} />
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-2.5">Nome</th>
@@ -950,7 +953,8 @@ export function VtCargaTab({
           />
         ) : (
           <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[900px] table-fixed text-sm">
+              <ColunasTabela larguras={['30%', '36%', '16%', '18%']} />
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3">Colaborador</th>

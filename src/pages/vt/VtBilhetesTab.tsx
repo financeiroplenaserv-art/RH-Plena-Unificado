@@ -21,6 +21,7 @@ import {
 import { StatusBadge } from '@/components/corh/StatusBadge'
 import { EmptyState } from '@/components/corh/EmptyState'
 import { ModuleCard, ModuleButton } from '@/components/layout/ModuleShell'
+import { ColunasTabela } from './ColunasTabela'
 import { formatarData, hojeBrasil } from '@/lib/utils'
 import { LEGADO_TRAJETO_SOMENTE_LEITURA } from '@/lib/vt/modo'
 import { formatarCentavos, parseValorCentavos } from '@/lib/vt/bilhetes'
@@ -160,7 +161,8 @@ export function VtBilhetesTab({
         />
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[720px] text-sm">
+          <table className="w-full min-w-[800px] table-fixed text-sm">
+            <ColunasTabela larguras={podeEditarLegado ? ['42%', '16%', '20%', '10%', '12%'] : ['46%', '18%', '24%', '12%']} />
             <thead>
               <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 <th className="px-4 py-3">Nome</th>

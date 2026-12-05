@@ -3,12 +3,12 @@ import { Info } from 'lucide-react'
 
 // Instruções na tela sobre quais arquivos anexar e em que formato (pedido da
 // gestora, 23/10/2026: "deixe anotado no programa quais os arquivos precisam
-// ser anexados e formato"). Texto curto e sem jargão. <details> aberto por
-// padrão: quem já conhece fecha com um clique.
+// ser anexados e formato"). Texto curto e sem jargão. Desde 05/12/2026 fica
+// recolhido por padrão: a ajuda abre só quando o operador precisa.
 
 function CaixaInstrucoes({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
-    <details open className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-[13px] text-muted-foreground">
+    <details className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-[13px] text-muted-foreground">
       <summary className="flex cursor-pointer select-none items-center gap-2 font-semibold text-foreground">
         <Info className="size-4 shrink-0 text-primary" />
         {titulo}

@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ArrowUpDown, Database, FileSpreadsheet, FileText, RefreshCw } from 'lucide-react'
 import { ordenarPorNome, proximoSentidoNome, type SentidoNome } from '@/lib/vt/ordenarPorNome'
 import { VtArquivoRiocardDialog } from '@/pages/vt/VtArquivoRiocardDialog'
+import { ColunasTabela } from './ColunasTabela'
+import { buscarNomesColaboradores } from '@/lib/vt/nomesColaboradores'
 import { ModuleButton, ModuleCard } from '@/components/layout/ModuleShell'
 import { StatusBadge } from '@/components/corh/StatusBadge'
 import { useVtLoteCarga } from '@/hooks/useVtLoteCarga'
@@ -11,10 +13,8 @@ import { RepositorioLoteCargaSupabase } from '@/lib/vt/repositorioLoteSupabase'
 import { selecionarProntosLote } from '@/lib/vt/selecionarProntosLote'
 import { baixarExcelLoteConfirmado } from '@/lib/vt/excelLote'
 import { formatarCentavos } from '@/lib/vt/bilhetes'
-import { Link, useInRouterContext } from 'react-router-dom'
 import {
   resumoConferenciaCarga,
-  type FiltroConferenciaSeis,
   type ItemConferenciaCarga,
 } from '@/lib/vt/conferenciaSeis'
 import type { DiaPlanejadoLoteVT } from '@/lib/vt/construirLote'
@@ -86,16 +86,13 @@ interface VtLoteCargaRealProps {
 function ListaConferenciaCarga({
   titulo,
   itens,
-  filtro,
   destaque = false,
 }: {
   titulo: string
   itens: ItemConferenciaCarga[]
-  filtro: FiltroConferenciaSeis
   destaque?: boolean
 }) {
   const [aberta, setAberta] = useState(false)
-  const dentroDoRouter = useInRouterContext()
   return (
     <div
       role={destaque ? 'alert' : undefined}
@@ -106,11 +103,6 @@ function ListaConferenciaCarga({
         <button type="button" className="text-[12px] underline underline-offset-2" onClick={() => setAberta((v) => !v)}>
           {aberta ? 'esconder' : 'ver quem'}
         </button>
-        {dentroDoRouter && (
-          <Link to="/vt" state={{ filtroConferencia: filtro }} className="text-[12px] underline underline-offset-2">
-            abrir na aba Colaboradores
-          </Link>
-        )}
       </div>
       {aberta && (
         <ul className="mt-2 space-y-0.5">
@@ -169,7 +161,30 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   const [tirarMotivo, setTirarMotivo] = useState('')
   const [tirarErro, setTirarErro] = useState<string | null>(null)
   const [exclusaoMensagem, setExclusaoMensagem] = useState<{ ok: boolean; texto: string } | null>(null)
-  const nomes = useMemo(() => new Map(colaboradores.map((c) => [c.id, c.nome_completo])), [colaboradores])
+  const idsSemNome = useMemo(() => {
+    const conhecidos = new Set(colaboradores.map(c => c.id))
+    return [...new Set([
+      ...(lote?.totaisPorColaborador ?? []).map(t => t.colaboradorId),
+      ...divergencias.map(d => d.colaboradorId),
+    ])].filter(id => !conhecidos.has(id)).sort()
+  }, [colaboradores, divergencias, lote?.totaisPorColaborador])
+  const [nomesBuscados, setNomesBuscados] = useState<ReadonlyMap<string, string>>(new Map())
+  useEffect(() => {
+    if (idsSemNome.length === 0) return
+    let ativo = true
+    void buscarNomesColaboradores(idsSemNome)
+      .then(encontrados => { if (ativo) setNomesBuscados(encontrados) })
+      .catch(() => { if (ativo) setNomesBuscados(new Map()) })
+    return () => { ativo = false }
+  }, [idsSemNome])
+  const nomes = useMemo(() => {
+    const mapa = new Map<string, string>(nomesBuscados)
+    for (const c of colaboradores) mapa.set(c.id, c.nome_completo)
+    for (const id of idsSemNome) {
+      if (!mapa.has(id)) mapa.set(id, 'Nome não encontrado no cadastro')
+    }
+    return mapa
+  }, [colaboradores, idsSemNome, nomesBuscados])
   const [escalaAberta, setEscalaAberta] = useState<string | null>(null)
   const [avisoEscala, setAvisoEscala] = useState<string | null>(null)
   const [comunicadosAberto, setComunicadosAberto] = useState(false)
@@ -663,6 +678,8 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     }
   }
 
+  const etapaAtual = !lote ? 1 : lote.status === 'rascunho' ? (lote.valorCentavos == null ? 2 : 3) : 4
+
   return (
     <ModuleCard
       title={
@@ -676,7 +693,18 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     >
       <div className="space-y-4">
         <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-[13px] text-emerald-900">
-          1) Construir o rascunho · 2) Confirmar o lote · 3) Baixar o Excel. Só entra quem tem rota confirmada para todos os postos do mês; quem falta aparece abaixo e deve ser resolvido na aba Rotas a confirmar. O desconto ou crédito do fechamento do mês anterior entra como ajuste.
+          <ol className="grid gap-2 sm:grid-cols-4" aria-label="Etapas da carga">
+            {['Importar a escala', 'Resolver pendências', 'Confirmar a carga', 'Gerar arquivos'].map((rotulo, indice) => {
+              const etapa = indice + 1
+              return (
+                <li key={rotulo} className={`flex items-center gap-2 rounded-md px-2 py-1.5 ${etapa === etapaAtual ? 'bg-white/80 font-semibold shadow-sm' : 'opacity-75'}`} aria-current={etapa === etapaAtual ? 'step' : undefined}>
+                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[12px] ${etapa < etapaAtual ? 'bg-emerald-600 text-white' : 'bg-emerald-100'}`}>{etapa < etapaAtual ? 'OK' : etapa}</span>
+                  {rotulo}
+                </li>
+              )
+            })}
+          </ol>
+          <p className="mt-2 text-[12px]">Somente dias com rota confirmada entram no cálculo. O fechamento do mês anterior entra como ajuste.</p>
         </div>
 
         {banner && (
@@ -784,6 +812,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           {lote?.status !== 'confirmado' && (
             <ModuleButton
               size="sm"
+              variant={lote ? 'outline' : undefined}
               disabled={loading || construindo || !competenciaImportada || dias.length === 0 || !!fonteBloqueante}
               title={fonteBloqueante ? 'Bloqueado: o relatório desta tela é mais antigo que o do banco. Importe o arquivo mais recente.' : undefined}
               onClick={() => void construirLote()}
@@ -821,32 +850,33 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             </ModuleButton>
           )}
           {lote?.status === 'confirmado' && (
-            <ModuleButton size="sm" variant="outline" onClick={() => setAgendasAberto(true)}>
-              <FileText className="size-4" />
-              Agendas a reenviar
-            </ModuleButton>
+            <>
+              <ModuleButton size="sm" variant="outline" disabled={gravandoFechamento} onClick={() => void gravarParaFechamento(lote)}>
+                {gravandoFechamento ? 'Gravando...' : 'Gravar para o Fechamento'}
+              </ModuleButton>
+              <div className="w-full rounded-lg border border-border bg-muted/20 p-3">
+                <p className="mb-2 text-[12px] font-semibold text-muted-foreground">Arquivos e comunicados</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ModuleButton size="sm" variant="outline" onClick={() => setAgendasAberto(true)}>
+                    <FileText className="size-4" />
+                    Agendas a reenviar
+                  </ModuleButton>
+                  <ModuleButton size="sm" variant="outline" disabled={exportando} onClick={() => void exportarLote()}>
+                    <FileSpreadsheet className="size-4" />
+                    {exportando ? 'Gerando...' : 'Baixar Excel do lote'}
+                  </ModuleButton>
+                  <ModuleButton size="sm" variant="outline" onClick={() => setComunicadosAberto(true)}>
+                    <FileText className="size-4" />
+                    Comunicados aos colaboradores (PDF)
+                  </ModuleButton>
+                  <ModuleButton size="sm" variant="outline" disabled={!podeGerenciar} onClick={() => setArquivoRiocardAberto(true)}>
+                    <FileText className="size-4" />
+                    Arquivo Riocard
+                  </ModuleButton>
+                </div>
+              </div>
+            </>
           )}
-          {lote?.status === 'confirmado' && (
-            <ModuleButton size="sm" variant="outline" disabled={gravandoFechamento} onClick={() => void gravarParaFechamento(lote)}>
-              {gravandoFechamento ? 'Gravando...' : 'Gravar para o Fechamento'}
-            </ModuleButton>
-          )}
-          {lote?.status === 'confirmado' && (
-            <ModuleButton size="sm" variant="outline" disabled={exportando} onClick={() => void exportarLote()}>
-              <FileSpreadsheet className="size-4" />
-              {exportando ? 'Gerando...' : 'Baixar Excel do lote'}
-            </ModuleButton>
-          )}
-          {lote?.status === 'confirmado' && (
-            <ModuleButton size="sm" variant="outline" onClick={() => setComunicadosAberto(true)}>
-              <FileText className="size-4" />
-              Comunicados aos colaboradores (PDF)
-            </ModuleButton>
-          )}
-          <ModuleButton size="sm" variant="outline" disabled={lote?.status !== 'confirmado' || !podeGerenciar} onClick={() => setArquivoRiocardAberto(true)}>
-            <FileText className="size-4" />
-            Arquivo Riocard
-          </ModuleButton>
           {loading && <span className="text-[13px] text-muted-foreground">Processando...</span>}
         </div>
 
@@ -928,14 +958,12 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                 destaque
                 titulo={`${resumoSeis.conferidasSemSeis.length} ${resumoSeis.conferidasSemSeis.length === 1 ? 'pessoa na carga conferida SEM 6%' : 'pessoas na carga conferidas SEM 6%'} (não deveriam receber)`}
                 itens={resumoSeis.conferidasSemSeis}
-                filtro="sem_seis"
               />
             )}
             {resumoSeis.semConferencia.length > 0 && (
               <ListaConferenciaCarga
                 titulo={`${resumoSeis.semConferencia.length} ${resumoSeis.semConferencia.length === 1 ? 'pessoa na carga sem conferência' : 'pessoas na carga sem conferência'} dos 6% no Alterdata`}
                 itens={resumoSeis.semConferencia}
-                filtro="sem_conferencia"
               />
             )}
           </div>
@@ -1088,16 +1116,15 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           <>
             <div className={`rounded-lg border px-4 py-3 text-[13px] ${lote.status === 'confirmado' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-blue-200 bg-blue-50 text-blue-800'}`}>
               <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge variant={lote.status === 'confirmado' ? 'success' : 'info'}>{lote.status}</StatusBadge>
-                <span className="font-semibold">{lote.id}</span>
+                <StatusBadge variant={lote.status === 'confirmado' ? 'success' : 'info'}>{lote.status === 'confirmado' ? 'Confirmado' : 'Rascunho'}</StatusBadge>
+                <span className="font-semibold">{lote.linhas.length} dia(s) · total {valor(lote.valorCentavos)}</span>
               </div>
-              <p className="mt-1">
-                versão {lote.versaoConteudo} · {lote.linhas.length} dia(s) · total {valor(lote.valorCentavos)}
-              </p>
-              <p className="mt-1 break-all text-[11px] opacity-80" title={lote.conteudoHash}>
-                SHA-256: {lote.conteudoHash}
-              </p>
-              {lote.confirmacao && <p className="mt-1 text-[12px]">Confirmado em {lote.confirmacao.confirmadaEm}</p>}
+              {lote.confirmacao && <p className="mt-1 text-[12px]">Confirmado em {formatarDataHora(lote.confirmacao.confirmadaEm)}</p>}
+              <details className="mt-2 text-[12px]">
+                <summary className="cursor-pointer select-none">Detalhes técnicos</summary>
+                <p className="mt-1 break-all">versão {lote.versaoConteudo} · ID: {lote.id}</p>
+                <p className="mt-1 break-all opacity-80" title={lote.conteudoHash}>SHA-256: {lote.conteudoHash}</p>
+              </details>
             </div>
 
             {lote.pendencias.length > 0 && (
@@ -1114,7 +1141,8 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             )}
 
             <div className="overflow-x-auto rounded-xl border border-border">
-              <table className="w-full min-w-[720px] text-sm">
+              <table className="w-full min-w-[1000px] table-fixed text-sm">
+                <ColunasTabela larguras={lote.status === 'confirmado' ? ['27%', '11%', '14%', '10%', '13%', '11%', '14%'] : ['32%', '13%', '16%', '11%', '14%', '14%']} />
                 <thead>
                   <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                     <th
@@ -1132,7 +1160,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                       </button>
                     </th>
                     <th className="px-4 py-2.5">Situação</th>
-                    <th className="px-4 py-2.5 text-right">Necessidade</th>
+                    <th className="px-4 py-2.5 text-right">Valor dos dias</th>
                     <th className="px-4 py-2.5 text-right">Ajuste</th>
                     <th className="px-4 py-2.5 text-right">Extra no mês</th>
                     <th className="px-4 py-2.5 text-right">Valor final</th>
@@ -1154,7 +1182,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
                         </button>
                       </td>
                       <td className="px-4 py-2.5">
-                        <StatusBadge variant={total.status === 'completo' ? 'success' : 'warning'}>{total.status}</StatusBadge>
+                        <StatusBadge variant={total.status === 'completo' ? 'success' : 'warning'}>{total.status === 'completo' ? 'Pronto' : 'Pendente'}</StatusBadge>
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{formatarCentavos(total.necessidadeCentavos)}</td>
                       <td className="px-4 py-2.5 text-right tabular-nums">{formatarCentavos(total.ajusteCentavos - (total.extraMensalCentavos ?? 0))}</td>

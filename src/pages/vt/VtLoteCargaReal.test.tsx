@@ -160,10 +160,10 @@ describe('vertical real do lote', () => {
     await waitFor(() => expect(botaoConstruir).toBeEnabled())
     fireEvent.click(botaoConstruir)
     expect(await screen.findByText('Pessoa Sem Dias')).toBeInTheDocument()
-    expect(screen.getByText('rascunho')).toBeInTheDocument()
+    expect(screen.getByText('Rascunho')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar lote' }))
-    expect(await screen.findByText('confirmado')).toBeInTheDocument()
+    expect(await screen.findByText('Confirmado')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Baixar Excel do lote' })).toBeInTheDocument()
     // Confirmar grava a carga para a aba Fechamento (uma linha por pessoa completa).
     expect(await screen.findByText(/carga\(s\) gravada\(s\)/)).toBeInTheDocument()
@@ -211,7 +211,7 @@ describe('vertical real do lote', () => {
     const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
     await waitFor(() => expect(botaoConstruir).toBeEnabled())
     fireEvent.click(botaoConstruir)
-    await screen.findByText('rascunho')
+    await screen.findByText('Rascunho')
 
     fireEvent.change(screen.getByLabelText('Pessoa do extra'), { target: { value: 'pessoa-sem-dias' } })
     fireEvent.change(screen.getByLabelText('Extra no mês (R$)'), { target: { value: '15,00' } })
@@ -244,7 +244,7 @@ describe('vertical real do lote', () => {
     const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
     await waitFor(() => expect(botaoConstruir).toBeEnabled())
     fireEvent.click(botaoConstruir)
-    await screen.findByText('rascunho')
+    await screen.findByText('Rascunho')
 
     fireEvent.change(await screen.findByLabelText('Extra pago em'), { target: { value: 'jae' } })
     fireEvent.change(screen.getByLabelText('Pessoa do extra'), { target: { value: 'pessoa-sem-dias' } })
@@ -275,7 +275,7 @@ describe('vertical real do lote', () => {
       const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
       await waitFor(() => expect(botaoConstruir).toBeEnabled())
       fireEvent.click(botaoConstruir)
-      await screen.findByText('rascunho')
+      await screen.findByText('Rascunho')
       expect(await screen.findByLabelText('Ver a escala de Pessoa Sem Dias')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Tirar alguém desta carga' }))
@@ -322,13 +322,13 @@ describe('vertical real do lote', () => {
       const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
       await waitFor(() => expect(botaoConstruir).toBeEnabled())
       fireEvent.click(botaoConstruir)
-      await screen.findByText('rascunho')
+      await screen.findByText('Rascunho')
       expect(screen.queryByRole('button', { name: 'Tirar alguém desta carga' })).not.toBeInTheDocument()
 
       rerender(<VtLoteCargaReal {...propsBase} podeGerenciar />)
       expect(await screen.findByRole('button', { name: 'Tirar alguém desta carga' })).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Confirmar lote' }))
-      await screen.findByText('confirmado')
+      await screen.findByText('Confirmado')
       expect(screen.queryByRole('button', { name: 'Tirar alguém desta carga' })).not.toBeInTheDocument()
     })
 
@@ -341,7 +341,7 @@ describe('vertical real do lote', () => {
         const botaoConstruir = await screen.findByRole('button', { name: /(Construir|Recalcular) rascunho/ })
         await waitFor(() => expect(botaoConstruir).toBeEnabled())
         if (/Construir/.test(botaoConstruir.textContent ?? '')) fireEvent.click(botaoConstruir)
-        expect(await screen.findByText('rascunho')).toBeInTheDocument()
+        expect(await screen.findByText('Rascunho')).toBeInTheDocument()
         expect(screen.queryByRole('button', { name: 'Tirar alguém desta carga' })).not.toBeInTheDocument()
       } finally {
         banco.exclusoesAusente = false
@@ -367,9 +367,9 @@ describe('vertical real do lote', () => {
       const construir = screen.getByRole('button', { name: 'Construir rascunho' })
       await waitFor(() => expect(construir).toBeEnabled())
       fireEvent.click(construir)
-      await screen.findByText('rascunho')
+      await screen.findByText('Rascunho')
       fireEvent.click(await screen.findByRole('button', { name: 'Confirmar lote' }))
-      await screen.findByText('confirmado')
+      await screen.findByText('Confirmado')
 
       // Relatório novo com o mês todo: aparece o painel da próxima parte, já com o dia seguinte sugerido.
       rerender(<VtLoteCargaReal {...base} podeGerenciar dias={[dia('2026-12-10'), dia('2026-12-15'), dia('2026-12-17'), dia('2026-12-30')]} />)
@@ -395,7 +395,7 @@ describe('vertical real do lote', () => {
       // Dá para voltar a ver a 1ª parte.
       fireEvent.click(within(partes).getByText(/1ª parte/))
       await waitFor(() => expect(screen.queryByTestId('titulo-parte')).not.toBeInTheDocument())
-      expect(await screen.findByText('confirmado')).toBeInTheDocument()
+      expect(await screen.findByText('Confirmado')).toBeInTheDocument()
     })
   })
 
@@ -416,7 +416,7 @@ describe('vertical real do lote', () => {
 
     rerender(<VtLoteCargaReal {...props} importacaoSeq={1} />)
     expect(await screen.findByText(/Rascunho de 2026-12 SALVO no banco/)).toBeInTheDocument()
-    expect(screen.getByText('rascunho')).toBeInTheDocument()
+    expect(screen.getByText('Rascunho')).toBeInTheDocument()
   })
 
   it('o botão "Arquivo Riocard" só habilita com o lote confirmado', async () => {
@@ -431,14 +431,14 @@ describe('vertical real do lote', () => {
         podeGerenciar
       />,
     )
-    expect(screen.getByRole('button', { name: 'Arquivo Riocard' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Arquivo Riocard' })).not.toBeInTheDocument()
     const botaoConstruir = screen.getByRole('button', { name: 'Construir rascunho' })
     await waitFor(() => expect(botaoConstruir).toBeEnabled())
     fireEvent.click(botaoConstruir)
-    await screen.findByText('rascunho')
-    expect(screen.getByRole('button', { name: 'Arquivo Riocard' })).toBeDisabled()
+    await screen.findByText('Rascunho')
+    expect(screen.queryByRole('button', { name: 'Arquivo Riocard' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar lote' }))
-    await screen.findByText('confirmado')
+    await screen.findByText('Confirmado')
     expect(screen.getByRole('button', { name: 'Arquivo Riocard' })).toBeEnabled()
   })
 
@@ -469,7 +469,7 @@ describe('vertical real do lote', () => {
     }
     const { rerender } = render(<VtLoteCargaReal {...props} importacaoSeq={0} />)
     rerender(<VtLoteCargaReal {...props} importacaoSeq={1} />)
-    await screen.findByText('rascunho')
+    await screen.findByText('Rascunho')
     await waitFor(() => expect(escalaBanco.gravacoes.length).toBeGreaterThan(0))
     expect(escalaBanco.gravacoes[0]).toMatchObject({ competencia: '2026-12', nomeArquivo: 'escalas.xlsx', usuarioId: 'usuario-1' })
     expect(screen.queryByTestId('aviso-escala')).not.toBeInTheDocument()
@@ -500,7 +500,7 @@ describe('vertical real do lote', () => {
       const botao = screen.getByRole('button', { name: 'Construir rascunho' })
       await waitFor(() => expect(botao).toBeEnabled())
       fireEvent.click(botao)
-      await screen.findByText('rascunho')
+      await screen.findByText('Rascunho')
       // Espera o salvamento automático/fila terminarem antes de trocar o relatório da tela.
       await waitFor(() => expect(screen.getByRole('button', { name: 'Recalcular rascunho' })).toBeEnabled())
       await new Promise((r) => setTimeout(r, 150))
@@ -581,7 +581,7 @@ describe('vertical real do lote', () => {
     const { rerender } = render(<VtLoteCargaReal {...props} importacaoSeq={0} />)
     rerender(<VtLoteCargaReal {...props} importacaoSeq={1} />)
     expect(await screen.findByTestId('aviso-escala')).toHaveTextContent('Falta aplicar a migration 178')
-    expect(await screen.findByText('rascunho')).toBeInTheDocument()
+    expect(await screen.findByText('Rascunho')).toBeInTheDocument()
     escalaBanco.falhar = false
   })
 })

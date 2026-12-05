@@ -23,6 +23,7 @@ import {
 } from '@/hooks/useVtFechamento'
 import { InstrucoesFechamento } from '@/pages/vt/InstrucoesArquivosVt'
 import type { PontoEspelhoArquivo } from '@/lib/adicionais/pontoEspelhoArquivos'
+import { ColunasTabela } from './ColunasTabela'
 
 // Aba Fechamento do VT (Fase 2b — decisão da gestora, 23/10/2026): o "olhar
 // para trás". Confere a carga do mês civil contra o ponto real (espelhos
@@ -264,6 +265,7 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
   const [espelhosB, setEspelhosB] = useState<EspelhosDoPeriodo | null>(null)
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   const [gravando, setGravando] = useState(false)
+  const [mostrarTodos, setMostrarTodos] = useState(false)
 
   useEffect(() => {
     void listarCompetencias().then(() => setCompetenciasCarregadas(true))
@@ -329,6 +331,15 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
     () => previas.filter((p) => (p.resultado?.diasForaSemPosto.length ?? 0) > 0),
     [previas]
   )
+
+  const previasVisiveis = useMemo(() => {
+    if (mostrarTodos) return previas
+    return previas.filter((p) => {
+      if (p.semEspelho || !p.resultado) return true
+      const r = p.resultado
+      return r.diasDescontados > 0 || r.diasCreditados > 0 || r.diasNaoConferidos > 0 || r.diasForaSemPosto.length > 0
+    })
+  }, [mostrarTodos, previas])
 
   const processarFechamento = async () => {
     if (!competencia || arquivosEscolhidos.length === 0) return
@@ -441,8 +452,21 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
               </ul>
             </div>
           )}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-[13px] text-muted-foreground">
+            <span>{previasVisiveis.length} de {previas.length} pessoas exibidas</span>
+            <ModuleButton size="sm" variant="ghost" onClick={() => setMostrarTodos((v) => !v)}>
+              {mostrarTodos ? 'Mostrar só pendências' : 'Mostrar todas'}
+            </ModuleButton>
+          </div>
+          {previasVisiveis.length === 0 ? (
+            <EmptyState
+              icon={<CheckCircle2 className="size-6" />}
+              description="Nenhuma pessoa com desconto, crédito ou dia não conferido. Use “Mostrar todas” para conferir a lista completa."
+            />
+          ) : (
           <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[1100px] table-fixed text-sm">
+              <ColunasTabela larguras={['24%', '8%', '8%', '9%', '10%', '9%', '10%', '10%', '12%']} />
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3">Colaborador</th>
@@ -457,10 +481,11 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
                 </tr>
               </thead>
               <tbody>
-                {previas.map((p) => (
+                {previasVisiveis.map((p) => (
                   <LinhaPrevia key={p.colaborador_id} p={p} />
                 ))}
               </tbody>
+              {mostrarTodos && (
               <tfoot>
                 <tr className="bg-muted/40 text-[13px] font-semibold">
                   <td className="px-4 py-2.5">{previas.length} colaboradores</td>
@@ -474,8 +499,10 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
                   <td className="px-4 py-2.5" />
                 </tr>
               </tfoot>
+              )}
             </table>
           </div>
+          )}
           {podeGerenciar && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               <ModuleButton onClick={gravarFechamento} disabled={gravando || loading}>

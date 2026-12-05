@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, MailCheck, RefreshCw } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ModuleButton } from '@/components/layout/ModuleShell'
+import { ConfirmDialog } from '@/components/corh/ConfirmDialog'
 import { avaliarAgendas, type AvaliacaoAgenda } from '@/lib/vt/agendaComunicado'
 import { RepositorioAgendaComunicado, hashArquivoAgenda } from '@/lib/vt/repositorioAgendaComunicado'
 import { carregarComunicados } from '@/lib/vt/comunicadoVtDados'
 import { baixarPdfComunicadosBytes, gerarPdfComunicadosEmLote } from '@/lib/vt/comunicadoVtPdf'
+import { buscarNomesColaboradores } from '@/lib/vt/nomesColaboradores'
 import { parteDoLote } from '@/lib/vt/partesLote'
 import type { DiasEscalaVt } from '@/lib/vt/calendarioEscala'
 import type { LoteCargaVT } from '@/lib/vt/contratosLoteCarga'
@@ -31,10 +33,12 @@ const ROTULO: Record<AvaliacaoAgenda['situacao'], string> = {
 export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePosto, marcasEmMemoria, podeGerenciar }: Props) {
   const repositorio = useMemo(() => new RepositorioAgendaComunicado(), [])
   const [avaliacoes, setAvaliacoes] = useState<AvaliacaoAgenda[]>([])
+  const [nomesBuscados, setNomesBuscados] = useState<ReadonlyMap<string, string>>(new Map())
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   const [filtro, setFiltro] = useState<Filtro>('pendentes')
   const [carregando, setCarregando] = useState(false)
   const [gerando, setGerando] = useState(false)
+  const [confirmarEnvio, setConfirmarEnvio] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
   const [mensagem, setMensagem] = useState<string | null>(null)
 
@@ -48,18 +52,30 @@ export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePo
       const novas = avaliarAgendas(lote, anteriores, nomePosto)
       setAvaliacoes(novas)
       setSelecionados(new Set(novas.filter(a => a.situacao === 'alterada' || a.situacao === 'retirada').map(a => a.colaboradorId)))
+
+      const faltantes = novas.map(a => a.colaboradorId).filter(id => !nomes.has(id))
+      if (faltantes.length > 0) {
+        try {
+          setNomesBuscados(await buscarNomesColaboradores(faltantes))
+        } catch {
+          setNomesBuscados(new Map())
+          setErro('Alguns nomes não puderam ser carregados. Use o botão de recarregar para tentar novamente.')
+        }
+      } else {
+        setNomesBuscados(new Map())
+      }
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Erro ao comparar as agendas.')
     } finally {
       setCarregando(false)
     }
-  }, [lote, nomePosto, repositorio])
+  }, [lote, nomePosto, nomes, repositorio])
 
   useEffect(() => {
     if (open) void carregar()
   }, [open, carregar])
 
-  const nomeDe = useCallback((id: string) => nomes.get(id) ?? id, [nomes])
+  const nomeDe = useCallback((id: string) => nomes.get(id) ?? nomesBuscados.get(id) ?? 'Nome não encontrado no cadastro', [nomes, nomesBuscados])
   const visiveis = useMemo(() => avaliacoes
     .filter(a => filtro === 'todas' || (filtro === 'pendentes' ? a.situacao !== 'inalterada' : a.situacao === filtro))
     .sort((a, b) => nomeDe(a.colaboradorId).localeCompare(nomeDe(b.colaboradorId), 'pt-BR')),
@@ -75,8 +91,14 @@ export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePo
     return novo
   })
 
+  const selecionarSemEnvio = () => setSelecionados(atual => new Set([
+    ...atual,
+    ...semEnvio.map(a => a.colaboradorId),
+  ]))
+
   const registrarManual = async () => {
     if (idsMarcados.length === 0) return
+    setConfirmarEnvio(false)
     setGerando(true)
     setErro(null)
     setMensagem(null)
@@ -120,7 +142,7 @@ export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePo
         <DialogHeader>
           <DialogTitle>Agendas a reenviar</DialogTitle>
           <DialogDescription>
-            Compara a última agenda enviada com o lote confirmado atual. Alterações e retiradas vêm selecionadas; quem nunca teve envio registrado não é tratado como alteração. Gere o PDF só de quem precisa ou registre um envio feito por outro caminho.
+            Somente agendas alteradas ou retiradas precisam de retificação. Na primeira utilização, registre quem já recebeu o comunicado atual para formar a linha de comparação.
           </DialogDescription>
         </DialogHeader>
 
@@ -137,6 +159,21 @@ export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePo
             <RefreshCw className="size-4" />
           </ModuleButton>
         </div>
+
+        {podeGerenciar && (semEnvio.length > 0 || idsMarcados.length > 0) && (
+          <div className="flex flex-wrap items-center gap-2">
+            {semEnvio.length > 0 && (
+              <ModuleButton size="sm" variant="outline" disabled={carregando || gerando} onClick={selecionarSemEnvio}>
+                Selecionar sem envio ({semEnvio.length})
+              </ModuleButton>
+            )}
+            {idsMarcados.length > 0 && (
+              <ModuleButton size="sm" variant="ghost" disabled={gerando} onClick={() => setSelecionados(new Set())}>
+                Limpar seleção
+              </ModuleButton>
+            )}
+          </div>
+        )}
 
         {carregando && <p className="text-[13px] text-muted-foreground">Comparando agendas...</p>}
         {erro && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">{erro}</p>}
@@ -176,7 +213,7 @@ export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePo
 
         <DialogFooter className="gap-2">
           <ModuleButton size="sm" variant="outline" onClick={() => onOpenChange(false)}>Fechar</ModuleButton>
-          <ModuleButton size="sm" variant="outline" disabled={!podeGerenciar || gerando || idsMarcados.length === 0} onClick={() => void registrarManual()}>
+          <ModuleButton size="sm" variant="outline" disabled={!podeGerenciar || gerando || idsMarcados.length === 0} onClick={() => setConfirmarEnvio(true)}>
             <MailCheck className="size-4" />
             {`Marcar como enviada (${idsMarcados.length})`}
           </ModuleButton>
@@ -186,6 +223,17 @@ export function VtAgendasReenvioDialog({ open, onOpenChange, lote, nomes, nomePo
           </ModuleButton>
         </DialogFooter>
       </DialogContent>
+
+      <ConfirmDialog
+        open={confirmarEnvio}
+        onOpenChange={setConfirmarEnvio}
+        icon={<MailCheck className="size-6 text-primary" />}
+        iconClassName="bg-primary/10"
+        title="Registrar envio já realizado?"
+        description={`Confirme somente se os comunicados atuais de ${idsMarcados.length} pessoa(s) já foram enviados por outro caminho. Nenhum PDF será gerado e nada será enviado agora.`}
+        confirmLabel="Sim, registrar envio"
+        onConfirm={() => void registrarManual()}
+      />
     </Dialog>
   )
 }

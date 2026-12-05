@@ -32,6 +32,7 @@ import {
 } from '@/lib/vt/excelImportacoes'
 import { useVtImportacoes, type ResultadoGravacao } from '@/hooks/useVtImportacoes'
 import { InstrucoesImportacoes } from '@/pages/vt/InstrucoesArquivosVt'
+import { ColunasTabela } from './ColunasTabela'
 
 // Aba "Importações do mês" do VT: a gestora sobe os relatórios que antes eram
 // processados à mão (optantes do Alterdata e situação do BU da Riocard). Tudo é
@@ -50,15 +51,17 @@ function Secao({
   dica,
   children,
   variante = 'neutral',
+  aberta = false,
 }: {
   titulo: string
   quantidade: number
   dica?: string
   children?: React.ReactNode
   variante?: 'neutral' | 'info' | 'warning' | 'danger' | 'success'
+  aberta?: boolean
 }) {
   return (
-    <details className="rounded-lg border border-border bg-card">
+    <details open={aberta} className="rounded-lg border border-border bg-card">
       <summary className="flex cursor-pointer select-none flex-wrap items-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-foreground">
         <span>{titulo}</span>
         <StatusBadge variant={quantidade === 0 ? 'neutral' : variante} dot={false}>
@@ -74,7 +77,8 @@ function Secao({
 function Tabela({ cabecalho, linhas }: { cabecalho: string[]; linhas: (string | number)[][] }) {
   const limite = 300
   return (
-    <table className="w-full min-w-[640px] text-[12px] tabular-nums">
+    <table className="w-full min-w-[640px] table-fixed text-[12px] tabular-nums">
+      <ColunasTabela larguras={cabecalho.map(() => `${100 / cabecalho.length}%`)} />
       <thead>
         <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
           {cabecalho.map((c) => (
@@ -291,6 +295,9 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
         icon={<FileUp className="size-4" />}
       >
         <div className="space-y-4">
+          <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-[12px] text-blue-900">
+            Estes relatórios atualizam os optantes no CORH, mas não comprovam o desconto em folha. A confirmação do desconto é somente na ficha do colaborador no Alterdata, campo <strong>% VT = 6</strong>; a API do e-Contador não fornece essa informação.
+          </p>
           <div className="space-y-1.5">
             <Label htmlFor="pdf-alterdata">PDFs do Alterdata (desconta VT e Declaração de Não Beneficiário)</Label>
             <Input
@@ -325,19 +332,19 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
               {!descontaReg && <p className="text-[12px] text-amber-700">Falta o relatório "desconta VT": só estou vendo os não beneficiários.</p>}
               {!naoReg && <p className="text-[12px] text-amber-700">Falta a "Declaração de Não Beneficiário": só estou vendo quem desconta.</p>}
 
-              <Secao titulo="Vão virar optantes" quantidade={previaA.virarOptante.length} variante="success" dica="desmarque quem não deve mudar">
+              <Secao aberta titulo="Vão virar optantes" quantidade={previaA.virarOptante.length} variante="success" dica="desmarque quem não deve mudar">
                 <TabelaMudancasOptante lista={previaA.virarOptante} desmarcados={desmarcadosA} onAlternar={(id) => setDesmarcadosA((s) => alternar(s, id))} />
               </Secao>
-              <Secao titulo="Vão deixar de ser optantes" quantidade={previaA.deixarDeSerOptante.length} variante="warning" dica="desmarque quem não deve mudar">
+              <Secao aberta titulo="Vão deixar de ser optantes" quantidade={previaA.deixarDeSerOptante.length} variante="warning" dica="desmarque quem não deve mudar">
                 <TabelaMudancasOptante lista={previaA.deixarDeSerOptante} desmarcados={desmarcadosA} onAlternar={(id) => setDesmarcadosA((s) => alternar(s, id))} />
               </Secao>
               <Secao titulo="Sem mudança" quantidade={previaA.semMudanca.length}>
                 <Tabela cabecalho={['Nome', 'CPF', 'Optante']} linhas={previaA.semMudanca.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Sim' : 'Não'])} />
               </Secao>
-              <Secao titulo="Divergência com a conferência dos 6% — conferir (não grava)" quantidade={previaA.divergenciasConferencia.length} variante="danger" dica="a conferência registrada manda; confira o campo % VT no Alterdata">
+              <Secao aberta titulo="Divergência com a conferência dos 6% — conferir (não grava)" quantidade={previaA.divergenciasConferencia.length} variante="danger" dica="a conferência registrada manda; confira o campo % VT no Alterdata">
                 <Tabela cabecalho={['Nome', 'CPF', 'Relatório diz', 'Conferência dos 6%']} linhas={previaA.divergenciasConferencia.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Recebe VT' : 'Não recebe', m.colaborador.vt_seis_conferido ? 'Tem 6%' : 'Não tem 6%'])} />
               </Secao>
-              <Secao titulo="Estão nos DOIS relatórios (não grava, confira no Alterdata)" quantidade={previaA.conflitos.length} variante="danger">
+              <Secao aberta titulo="Estão nos DOIS relatórios (não grava, confira no Alterdata)" quantidade={previaA.conflitos.length} variante="danger">
                 <Tabela cabecalho={['Nome', 'CPF']} linhas={previaA.conflitos.map((c) => [c.colaborador.nome_completo, c.descontaRegistro.cpf ?? ''])} />
               </Secao>
               <Secao titulo="Não encontrados no CORH" quantidade={previaA.naoEncontradosDesconta.length + previaA.naoEncontradosNaoBeneficiario.length} variante="warning" dica="prováveis desligados ou CPF diferente">
@@ -414,7 +421,7 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
                 <StatusBadge variant="warning">{previaB.optantesSemCadastroNaRiocard.length} optantes sem cadastro na Riocard</StatusBadge>
               </div>
 
-              <Secao titulo="Mudanças de situação (antes → depois)" quantidade={previaB.mudancas.length} variante="info" dica="desmarque quem não deve mudar">
+              <Secao aberta titulo="Mudanças de situação (antes → depois)" quantidade={previaB.mudancas.length} variante="info" dica="desmarque quem não deve mudar">
                 <TabelaMudancasBU lista={previaB.mudancas} desmarcados={desmarcadosB} onAlternar={(id) => setDesmarcadosB((s) => alternar(s, id))} />
               </Secao>
               <Secao titulo="Situação igual (só atualiza data da consulta e nº do cartão)" quantidade={previaB.semMudancaSituacao.length}>
@@ -432,7 +439,7 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
               <Secao titulo="Só têm cadastro inativo na Riocard" quantidade={previaB.soInativoNaRiocard.length} dica="não grava">
                 <Tabela cabecalho={['Nome', 'CPF', 'Matrícula Riocard']} linhas={previaB.soInativoNaRiocard.map((a) => [a.colaborador.nome_completo, a.linha.cpf ?? '', a.linha.matricula])} />
               </Secao>
-              <Secao titulo="Conflitos, sem CPF ou situação desconhecida (não grava)" quantidade={previaB.conflitosAtivoDuplicado.length + previaB.semCpf.length + previaB.situacoesDesconhecidas.length} variante="danger">
+              <Secao aberta titulo="Conflitos, sem CPF ou situação desconhecida (não grava)" quantidade={previaB.conflitosAtivoDuplicado.length + previaB.semCpf.length + previaB.situacoesDesconhecidas.length} variante="danger">
                 <Tabela
                   cabecalho={['Tipo', 'Nome', 'CPF', 'Matrícula Riocard']}
                   linhas={[
@@ -497,7 +504,8 @@ function TabelaMudancasOptante({
   onAlternar: (id: string) => void
 }) {
   return (
-    <table className="w-full min-w-[640px] text-[12px] tabular-nums">
+    <table className="w-full min-w-[720px] table-fixed text-[12px] tabular-nums">
+      <ColunasTabela larguras={['7%', '37%', '22%', '14%', '20%']} />
       <thead>
         <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
           <th className="px-4 py-2" />
@@ -534,7 +542,8 @@ function TabelaMudancasBU({
   onAlternar: (id: string) => void
 }) {
   return (
-    <table className="w-full min-w-[640px] text-[12px] tabular-nums">
+    <table className="w-full min-w-[720px] table-fixed text-[12px] tabular-nums">
+      <ColunasTabela larguras={['7%', '37%', '20%', '20%', '16%']} />
       <thead>
         <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
           <th className="px-4 py-2" />

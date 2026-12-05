@@ -11,6 +11,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ModuleButton } from '@/components/layout/ModuleShell'
+import { ColunasTabela } from './ColunasTabela'
 import { supabase } from '@/lib/supabase'
 import { extrairPaginasPosicionais } from '@/lib/pdfPosicional'
 import { agoraBrasil, formatarData, hojeBrasil } from '@/lib/utils'
@@ -221,7 +222,8 @@ export function VtArquivoRiocardDialog({ open, onOpenChange, lote, nomes }: Prop
               )}
 
               <div className="overflow-x-auto rounded-lg border border-border">
-                <table className="w-full text-[12px] tabular-nums">
+                <table className="w-full min-w-[560px] table-fixed text-[12px] tabular-nums">
+                  <ColunasTabela larguras={['34%', '30%', '14%', '22%']} />
                   <thead>
                     <tr className="text-left text-[11px] uppercase tracking-wide text-muted-foreground">
                       <th className="px-3 py-2 font-semibold">Empresa</th>

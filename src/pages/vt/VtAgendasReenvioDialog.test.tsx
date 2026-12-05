@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   carregarComunicados: vi.fn(),
   gerar: vi.fn(),
   baixar: vi.fn(),
+  buscarNomes: vi.fn(),
 }))
 
 vi.mock('@/lib/vt/repositorioAgendaComunicado', () => ({
@@ -20,6 +21,7 @@ vi.mock('@/lib/vt/repositorioAgendaComunicado', () => ({
   hashArquivoAgenda: vi.fn().mockResolvedValue('a'.repeat(64)),
 }))
 vi.mock('@/lib/vt/comunicadoVtDados', () => ({ carregarComunicados: mocks.carregarComunicados }))
+vi.mock('@/lib/vt/nomesColaboradores', () => ({ buscarNomesColaboradores: mocks.buscarNomes }))
 vi.mock('@/lib/vt/comunicadoVtPdf', () => ({
   gerarPdfComunicadosEmLote: mocks.gerar,
   baixarPdfComunicadosBytes: mocks.baixar,
@@ -78,6 +80,7 @@ describe('central de agendas a reenviar', () => {
     mocks.registrar.mockResolvedValue({ id: 'e2', revisao: 2, arquivo_nome: 'comunicados-vt_2026-12_r2.pdf' })
     mocks.carregarComunicados.mockResolvedValue({ comunicados: [{ colaborador: { id: 'p1', nome: 'Maria', cpf: '123.456.789-01', matricula: '1', empresa: 'Plena' }, logo: null } as ComunicadoVt], falhas: [] })
     mocks.gerar.mockResolvedValue(new Uint8Array([1, 2, 3]))
+    mocks.buscarNomes.mockResolvedValue(new Map())
   })
 
   it('mostra a mudança e gera PDF só dela, registrando a nova revisão', async () => {
@@ -98,8 +101,33 @@ describe('central de agendas a reenviar', () => {
     fireEvent.click(screen.getByLabelText('Incluir Maria'))
     fireEvent.click(screen.getByLabelText('Incluir João'))
     fireEvent.click(screen.getByRole('button', { name: 'Marcar como enviada (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Sim, registrar envio' }))
     await waitFor(() => expect(mocks.registrar).toHaveBeenCalled())
     expect(mocks.registrar.mock.calls[0].slice(1)).toEqual([['p2'], 'registro_manual', null])
+  })
+
+  it('seleciona todas as pessoas sem envio de uma vez para formar a linha de base', async () => {
+    render(<VtAgendasReenvioDialog {...props()} />)
+    await screen.findByText('Agenda modificada')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Selecionar sem envio (1)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como enviada (2)' }))
+    expect(mocks.registrar).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: 'Sim, registrar envio' }))
+
+    await waitFor(() => expect(mocks.registrar).toHaveBeenCalled())
+    expect(mocks.registrar.mock.calls[0].slice(1)).toEqual([['p1', 'p2'], 'registro_manual', null])
+  })
+
+  it('busca no cadastro os nomes que não estão na lista de ativos, sem mostrar o UUID', async () => {
+    mocks.buscarNomes.mockResolvedValue(new Map([['p1', 'Maria'], ['p2', 'João']]))
+    render(<VtAgendasReenvioDialog {...props()} nomes={new Map()} />)
+
+    expect(await screen.findByText('Maria')).toBeInTheDocument()
+    expect(screen.getByText('João')).toBeInTheDocument()
+    expect(mocks.buscarNomes).toHaveBeenCalledWith(['p1', 'p2'])
+    expect(screen.queryByText('p1')).not.toBeInTheDocument()
+    expect(screen.queryByText('p2')).not.toBeInTheDocument()
   })
 
   it('informa quando a migration do histórico está ausente', async () => {

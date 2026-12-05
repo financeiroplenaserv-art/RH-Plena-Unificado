@@ -288,6 +288,8 @@ describe('VtTrajetosTab — apresentação enxuta', () => {
       await waitFor(() => expect(screen.getByText('Confirmado pelo RH')).toBeInTheDocument())
       expect(screen.getByText(/R\$\s*8,90/)).toBeInTheDocument()
       expect(screen.queryByText('A confirmar')).not.toBeInTheDocument()
+      expect(await screen.findByText('Itinerário salvo — linhas indisponíveis')).toBeInTheDocument()
+      expect(screen.queryByText('Rota ainda não cadastrada para este posto')).not.toBeInTheDocument()
     } finally {
       evidencias.resumos = new Map()
     }

@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ModuleButton, ModuleCard } from '@/components/layout/ModuleShell'
 import { StatusBadge } from '@/components/corh/StatusBadge'
 import { Input } from '@/components/ui/input'
+import { ColunasTabela } from './ColunasTabela'
 import { adaptarRotasGoogle, definirSecaoPerna, removerPernaAlternativa, rotuloOperadoraExibicao, type AlternativaRotaGoogleVT, type RespostaGoogleRoutes } from '@/lib/vt/googleRoutes'
 import { sugerirRotasGoogle } from '@/services/vtRotaApi'
 import { buscarTurnosDoPosto } from '@/lib/vt/turnosDoPosto'
@@ -329,7 +330,8 @@ function SecaoSentido(props: SecaoSentidoProps) {
             </p>
           )}
           <div className="overflow-x-auto rounded-xl border border-border">
-            <table className="w-full min-w-[720px] text-sm">
+            <table className="w-full min-w-[900px] table-fixed text-sm">
+              <ColunasTabela larguras={['10%', '19%', '22%', '18%', '14%', '17%']} />
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-2.5">Linha</th>
