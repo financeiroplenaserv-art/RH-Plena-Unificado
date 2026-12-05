@@ -130,6 +130,23 @@ Arquivos principais das revisões:
 - Testes específicos cobrem fila completa × filtro da carga, recuperação de erro de leitura e revisão confirmada sem evidência disponível.
 - A oscilação intermitente já conhecida de `VtLoteCargaReal.test.tsx`, relacionada à espera por "Confirmado", ocorreu em algumas execuções intermediárias; o arquivo passou isolado e a execução final integral passou. Nenhum código desse fluxo foi alterado para contornar a oscilação.
 
-## 14. Publicação
+## 14. Publicação concluída em 05/12/2026
 
-Os identificadores do commit, push e deploy de produção serão registrados na seção seguinte após a conferência do bundle em produção.
+- Commit do código e deste handoff: **`7ce7893`** (`VT: melhora usabilidade e apresentação das rotas`).
+- Push confirmado para `origin/main`: `edf9483..7ce7893`.
+- O commit incluiu somente os 23 arquivos do pacote. Documentos, scripts e demais arquivos antigos não rastreados ficaram fora e foram preservados.
+- Deploy feito de worktree temporária limpa e destacada no commit `7ce7893`, com `npm ci` e `npm run build` aprovados na própria worktree.
+- Flags conferidos antes da publicação: `MODULO_FERIAS_LIBERADO = false` e `MODULO_VT_LIBERADO = true`.
+- Site correto: **`plena-corh`** (`2a90aecb-278e-4472-b7ff-b07dc521ce25`).
+- Deploy de produção: **`6b14555dfdddc1fa39537ba1`**.
+- Bundle conferido localmente e em produção: **`assets/index-TcHzv92Z.js`** — idêntico nos dois lados.
+- Produção: https://plena-corh.netlify.app/
+- URL do deploy: https://6b14555dfdddc1fa39537ba1--plena-corh.netlify.app/
+- A worktree temporária foi removida depois da conferência.
+- O commit posterior contém somente este registro de publicação e não exige outro deploy por ser documental.
+
+## 15. Próximas ações operacionais
+
+1. Atualizar produção com `Ctrl+F5` e conferir a fila "Rotas a confirmar" e a aba "Trajetos".
+2. Inicializar Agendas a reenviar somente para quem realmente recebeu o comunicado atual: **Selecionar sem envio → Marcar como enviada → confirmar**.
+3. A partir de 16/12, importar a escala de 16 a 31/12, montar a segunda parte, confirmar e gerar Riocard/comunicados.
