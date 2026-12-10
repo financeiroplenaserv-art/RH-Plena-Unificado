@@ -1,0 +1,1478 @@
+{
+ "swagger": "2.0",
+ "info": {
+  "version": "1.2.0",
+  "title": "API - Ponto Flit",
+  "description": "Documentação da API das funções do Ponto Flit."
+ },
+ "host": "api.flitapp.com.br",
+ "basePath": "/",
+ "schemes": [
+  "https"
+ ],
+ "consumes": [
+  "application/json"
+ ],
+ "produces": [
+  "application/json"
+ ],
+ "paths": {
+  "/autenticacao": {
+   "get": {
+    "tags": [
+     "Autenticação"
+    ],
+    "description": "\r  Endpoint responsável por efetuar a autenticação do \"AccountKey\" enviado, gerando assim um \"TerminalKey\".\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>O TerminalKey é obtido apenas uma vez na autenticação. Certifique-se de armazená-lo com segurança.</p>\r  <p>Caso precise obtê-lo novamente após realizar a autenticação, será necessário solicitar a revogação da chave gerada e realizar uma nova autenticação.</p>\r  ",
+    "parameters": [
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "terminal_key": {
+         "type": "string",
+         "example": "ID_TERMINAL_KEY_PARA_A_CHAVE_DO_INTEGRADOR_INFORMADA"
+        }
+       },
+       "xml": {
+        "name": "main"
+       }
+      },
+      "description": "OK"
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     },
+     "423": {
+      "description": "Integrador bloqueado para nova autenticação."
+     }
+    }
+   }
+  },
+  "/empresa/id/{id_empresa}": {
+   "get": {
+    "tags": [
+     "Empresas"
+    ],
+    "description": "Endpoint responsável por retornar os dados de uma empresa individualmente pelo ID.",
+    "parameters": [
+     {
+      "name": "id_empresa",
+      "in": "path",
+      "required": true,
+      "type": "string",
+      "description": "ID da empresa que será consultada"
+     },
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/EmpresaResponse"
+      },
+      "description": "OK"
+     },
+     "400": {
+      "description": "ID da empresa inválido ou não informado."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     },
+     "404": {
+      "description": "Empresa não encontrada."
+     }
+    }
+   }
+  },
+  "/empresa/cnpj/{cnpj_empresa}": {
+   "get": {
+    "tags": [
+     "Empresas"
+    ],
+    "description": "Endpoint responsável por retornar os dados de uma empresa individualmente pelo CNPJ.",
+    "parameters": [
+     {
+      "name": "cnpj_empresa",
+      "in": "path",
+      "required": true,
+      "type": "string",
+      "description": "CNPJ da empresa que será consultada (apenas letras e números, sem pontuação)"
+     },
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/EmpresaResponse"
+      },
+      "description": "OK"
+     },
+     "400": {
+      "description": "CNPJ da empresa não informado."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     },
+     "404": {
+      "description": "Empresa não encontrada."
+     }
+    }
+   }
+  },
+  "/empresas": {
+   "get": {
+    "tags": [
+     "Empresas"
+    ],
+    "description": "Endpoint responsável por retornar de forma paginada os dados de todas as empresa da conta.",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/EmpresasRetorno"
+      },
+      "description": "OK"
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/empresa": {
+   "post": {
+    "tags": [
+     "Empresas"
+    ],
+    "description": "Endpoint responsável por criar uma empresa na base do Flit.",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/EmpresaRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "type": "object",
+       "properties": {
+        "id": {
+         "type": "string",
+         "example": "ID_DA_EMPRESA_CRIADA"
+        }
+       },
+       "xml": {
+        "name": "main"
+       }
+      },
+      "description": "OK"
+     },
+     "400": {
+      "schema": {
+       "type": "array",
+       "example": [
+        "Lista dos dados não informados"
+       ],
+       "items": {
+        "type": "string"
+       },
+       "xml": {
+        "name": "main"
+       }
+      },
+      "description": "Dados da empresa não informados."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     },
+     "409": {
+      "description": "Já existe uma empresa cadastrada com esse documento."
+     }
+    }
+   }
+  },
+  "/empresa/{id_empresa}": {
+   "put": {
+    "tags": [
+     "Empresas"
+    ],
+    "description": "Endpoint responsável por alterar uma empresa na base do Flit.",
+    "parameters": [
+     {
+      "name": "id_empresa",
+      "in": "path",
+      "required": true,
+      "type": "string",
+      "description": "ID da empresa que será alterada"
+     },
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/EmpresaRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Empresa alterada com sucesso!"
+     },
+     "400": {
+      "schema": {
+       "type": "array",
+       "example": [
+        "Lista dos dados não informados"
+       ],
+       "items": {
+        "type": "string"
+       },
+       "xml": {
+        "name": "main"
+       }
+      },
+      "description": "Dados da empresa não informados."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     },
+     "404": {
+      "description": "Empresa não encontrada."
+     }
+    }
+   }
+  },
+  "/excecoes_pendentes": {
+   "post": {
+    "tags": [
+     "Exceções"
+    ],
+    "description": "\r  Endpoint responsável por retornar as exceções que ainda não tiveram o seu processamento confirmado pelo sistema que gerou a requisição.\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>Após a confirmação das exceções, elas não estarão mais disponíveis neste endpoint, mas continuarão disponíveis no endpoint \"excecoes_retroativas\".</p>\r  <p>Caso a exceção pendente não tenha a sua leitura confirmada em até 90 dias, a mesma será removida deste endpoint, mas continuará disponível no endpoint \"excecoes_retroativas\".</p>\r  ",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/MarcacaoExcecaoPendenteRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/ExcecoesPendentesRetorno"
+      },
+      "description": "OK"
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/excecoes_retroativas": {
+   "post": {
+    "tags": [
+     "Exceções"
+    ],
+    "description": "Endpoint responsável por retornar as exceções por intervalo de datas.",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/MarcacaoExcecaoRetroativaRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/ExcecoesRetroativasRetorno"
+      },
+      "description": "OK"
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/confirmar_recebimento_excecoes": {
+   "post": {
+    "tags": [
+     "Exceções"
+    ],
+    "description": "\r  Endpoint responsável por confirmar o processamento pelo sistema que gerou a requisição das exceções pendentes passadas no payload.\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>Este endpoint possui um limite de 500 exceções por requisição.</p>\r  <p>Após a confirmação das exceções, elas não estão mais disponíveis no endpoint \"excecoes_pendentes\", mas continuarão disponíveis no endpoint \"excecoes_retroativas\".</p>\r  ",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "excecoes": {
+         "type": "array",
+         "example": [
+          "ID_EXCECAO_1",
+          "ID_EXCECAO_2"
+         ],
+         "items": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "responses": {
+     "400": {
+      "description": "Não é possível confirmar mais de 500 exceções simultaneamente."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/jornadas": {
+   "post": {
+    "tags": [
+     "Jornadas"
+    ],
+    "description": "Endpoint responsável por retornar as jornadas por intervalo de datas.",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string",
+      "visible": false
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/JornadasRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/JornadasResponse"
+      },
+      "description": "OK"
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/marcacoes_pendentes": {
+   "post": {
+    "tags": [
+     "Marcações"
+    ],
+    "description": "\r  Endpoint responsável por retornar as marcações que ainda não tiveram o seu processamento confirmado pelo sistema que gerou a requisição.\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>Após a confirmação das marcações, elas não estarão mais disponíveis neste endpoint, mas continuarão disponíveis no endpoint \"marcacoes_retroativas\".</p>\r  <p>Caso a marcação pendente não tenha a sua leitura confirmada em até 90 dias, a mesma será removida deste endpoint, mas continuará disponível no endpoint \"marcacoes_retroativas\".</p>\r  ",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/MarcacaoExcecaoPendenteRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/MarcacoesPendentesRetorno"
+      },
+      "description": "OK"
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/marcacoes_retroativas": {
+   "post": {
+    "tags": [
+     "Marcações"
+    ],
+    "description": "Endpoint responsável por retornar as marcações por intervalo de datas.",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "$ref": "#/definitions/MarcacaoExcecaoRetroativaRequest"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/MarcacoesRetroativasRetorno"
+      },
+      "description": "OK"
+     },
+     "400": {
+      "description": "Conta não autorizada."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/confirmar_recebimento_marcacoes": {
+   "post": {
+    "tags": [
+     "Marcações"
+    ],
+    "description": "\r  Endpoint responsável por confirmar o processamento pelo sistema que gerou a requisição das marcações pendentes passadas no payload.\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>Este endpoint possui um limite de 500 marcações por requisição.</p>\r  <p>Após a confirmação das marcações, elas não estarão mais disponíveis no endpoint \"marcacoes_pendentes\", mas continuarão disponíveis no endpoint \"marcacoes_retroativas\".</p>\r  ",
+    "parameters": [
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     },
+     {
+      "name": "body",
+      "in": "body",
+      "required": true,
+      "description": "Payload da requisição",
+      "schema": {
+       "type": "object",
+       "properties": {
+        "marcacoes": {
+         "type": "array",
+         "example": [
+          "ID_MARCACAO_1",
+          "ID_MARCACAO_2"
+         ],
+         "items": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Marcações confirmadas com sucesso!"
+     },
+     "400": {
+      "description": "Não é possível confirmar mais de 500 marcações simultaneamente."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     }
+    }
+   }
+  },
+  "/marcacao/{id_marcacao}": {
+   "get": {
+    "tags": [
+     "Marcações"
+    ],
+    "description": "Endpoint responsável por retornar os dados de uma marcação individualmente.",
+    "parameters": [
+     {
+      "name": "id_marcacao",
+      "in": "path",
+      "required": true,
+      "type": "string",
+      "description": "ID da marcação que será consultada"
+     },
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/MarcacaoResponse"
+      },
+      "description": "OK"
+     },
+     "400": {
+      "description": "ID da marcação inválido ou não informado."
+     },
+     "401": {
+      "description": "Conta não autorizada."
+     },
+     "404": {
+      "description": "Marcação não encontrada."
+     }
+    }
+   }
+  },
+  "/marcacao/{id_marcacao}/comprovante": {
+   "get": {
+    "tags": [
+     "Marcações"
+    ],
+    "description": "\r  Endpoint responsável por retornar o comprovante de uma marcação de ponto.\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>Este recurso é comercializado à parte. Favor consultar os valores com o nosso setor administrativo.</p>\r  ",
+    "parameters": [
+     {
+      "name": "id_marcacao",
+      "in": "path",
+      "required": true,
+      "type": "string",
+      "description": "ID da marcação que será consultada"
+     },
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/ComprovanteMarcacaoRetorno"
+      },
+      "description": "OK"
+     },
+     "400": {
+      "description": "ID da marcação inválido ou não informado."
+     },
+     "401": {
+      "description": "A conta não possui acesso a esse recurso."
+     },
+     "404": {
+      "description": "Marcação não encontrada."
+     }
+    }
+   }
+  },
+  "/marcacao/{id_marcacao}/foto": {
+   "get": {
+    "tags": [
+     "Marcações"
+    ],
+    "description": "\r  Endpoint responsável por retornar a foto de uma marcação de ponto.\r  <br><br>\r  <h2><strong>ATENÇÃO:</strong></h2>\r  <p>Este recurso é comercializado à parte. Favor consultar os valores com o nosso setor administrativo.</p>\r  ",
+    "parameters": [
+     {
+      "name": "id_marcacao",
+      "in": "path",
+      "required": true,
+      "type": "string",
+      "description": "ID da marcação que será consultada"
+     },
+     {
+      "name": "TerminalKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação do terminal",
+      "type": "string"
+     },
+     {
+      "name": "AccountKey",
+      "in": "header",
+      "required": true,
+      "description": "Chave de autenticação da conta",
+      "type": "string"
+     },
+     {
+      "name": "GlobalKey",
+      "in": "header",
+      "required": true,
+      "description": "Valor fixo",
+      "type": "string"
+     }
+    ],
+    "responses": {
+     "200": {
+      "schema": {
+       "$ref": "#/definitions/FotoMarcacaoRetorno"
+      },
+      "description": "OK"
+     },
+     "400": {
+      "description": "ID da marcação inválido ou não informado."
+     },
+     "401": {
+      "description": "A conta não possui acesso a esse recurso."
+     },
+     "404": {
+      "description": "Marcação ou foto da marcação não encontrada."
+     }
+    }
+   }
+  }
+ },
+ "definitions": {
+  "DadosEmpresa": {
+   "type": "object",
+   "properties": {
+    "documento": {
+     "type": "string",
+     "example": "12.345.678/9012-34"
+    },
+    "razao": {
+     "type": "string",
+     "example": "Razão Social da empresa"
+    },
+    "fantasia": {
+     "type": "string",
+     "example": "Nome Fantasia da empresa"
+    }
+   }
+  },
+  "Colaborador": {
+   "type": "object",
+   "properties": {
+    "pis": {
+     "type": "string",
+     "example": "123.45678.90.1"
+    },
+    "documento": {
+     "type": "string",
+     "example": "123.456.789-09"
+    },
+    "nome": {
+     "type": "string",
+     "example": "Nome completo do colaborador"
+    }
+   }
+  },
+  "ColaboradorJornada": {
+   "type": "object",
+   "properties": {
+    "pis": {
+     "type": "string",
+     "example": "123.45678.90.1"
+    },
+    "documento": {
+     "type": "string",
+     "example": "123.456.789-09"
+    },
+    "departamento": {
+     "type": "object",
+     "properties": {
+      "descricao": {
+       "type": "string",
+       "example": "Administrativo"
+      }
+     }
+    },
+    "nome": {
+     "type": "string",
+     "example": "Nome completo do colaborador"
+    },
+    "cargo": {
+     "type": "object",
+     "properties": {
+      "descricao": {
+       "type": "string",
+       "example": "Auxiliar administrativo"
+      }
+     }
+    }
+   }
+  },
+  "DispositivoMarcacao": {
+   "type": "object",
+   "properties": {
+    "descricao": {
+     "type": "string",
+     "example": "Descrição do dispositivo que realizou a marcação"
+    }
+   }
+  },
+  "ListaEmpresas": {
+   "type": "array",
+   "example": [
+    "01.234.567/8901-23",
+    "12.345.678/9012-34"
+   ],
+   "items": {
+    "type": "string"
+   }
+  },
+  "MarcacaoExcecaoPendenteRequest": {
+   "type": "object",
+   "properties": {
+    "empresas": {
+     "$ref": "#/definitions/ListaEmpresas"
+    }
+   }
+  },
+  "MarcacaoExcecaoRetroativaRequest": {
+   "type": "object",
+   "properties": {
+    "empresas": {
+     "$ref": "#/definitions/ListaEmpresas"
+    },
+    "fuso": {
+     "type": "string",
+     "example": "-03:00"
+    },
+    "data_inicial": {
+     "type": "string",
+     "example": "2026-09-01"
+    },
+    "data_final": {
+     "type": "string",
+     "example": "2026-09-30"
+    }
+   }
+  },
+  "JornadasRequest": {
+   "type": "object",
+   "properties": {
+    "empresas": {
+     "$ref": "#/definitions/ListaEmpresas"
+    },
+    "cpf_colaborador": {
+     "type": "string",
+     "example": "CPF do colaborador, opcional, caso queira filtrar apenas de uma pessoa. Enviar o CPF formatado ou apenas os números."
+    },
+    "data_inicial": {
+     "type": "string",
+     "example": "2026-09-01"
+    },
+    "data_final": {
+     "type": "string",
+     "example": "2026-09-30"
+    }
+   }
+  },
+  "EnderecoEmpresa": {
+   "type": "object",
+   "properties": {
+    "uf": {
+     "type": "string",
+     "example": "UF"
+    },
+    "numero": {
+     "type": "string",
+     "example": "100"
+    },
+    "cep": {
+     "type": "string",
+     "example": "00000-000"
+    },
+    "bairro": {
+     "type": "string",
+     "example": "Bairro"
+    },
+    "cidade": {
+     "type": "string",
+     "example": "Cidade"
+    },
+    "logradouro": {
+     "type": "string",
+     "example": "Logradouro"
+    },
+    "complemento": {
+     "type": "string",
+     "example": "Complemento"
+    }
+   }
+  },
+  "ParametrosEmpresa": {
+   "type": "object",
+   "properties": {
+    "codigo_externo": {
+     "type": "string",
+     "example": "XPTO"
+    },
+    "tolerancia_intervalos": {
+     "type": "number",
+     "example": 10
+    },
+    "dia_abertura_frequencia": {
+     "type": "number",
+     "example": 1
+    },
+    "regime_compensacao": {
+     "type": "string",
+     "example": "Banco de horas | Horas extras"
+    }
+   }
+  },
+  "EmpresaRequest": {
+   "type": "object",
+   "properties": {
+    "documento": {
+     "type": "string",
+     "example": "12.345.678/9012-34"
+    },
+    "razao": {
+     "type": "string",
+     "example": "Razão Social da empresa"
+    },
+    "fantasia": {
+     "type": "string",
+     "example": "Nome Fantasia da empresa"
+    },
+    "endereco": {
+     "$ref": "#/definitions/EnderecoEmpresa"
+    },
+    "parametros": {
+     "$ref": "#/definitions/ParametrosEmpresa"
+    }
+   }
+  },
+  "Periodo": {
+   "type": "object",
+   "properties": {
+    "inicio": {
+     "type": "string",
+     "example": "2026-09-01 10:00"
+    },
+    "fim": {
+     "type": "string",
+     "example": "2026-09-01 10:30"
+    }
+   }
+  },
+  "ExcecaoResponse": {
+   "type": "object",
+   "properties": {
+    "01.234.567/8901-23": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "example": "123"
+       },
+       "fuso": {
+        "type": "string",
+        "example": "-03:00"
+       },
+       "periodo": {
+        "$ref": "#/definitions/Periodo"
+       },
+       "tipo": {
+        "type": "string",
+        "example": "FALTA | ATRASO | HORA_EXTRA"
+       },
+       "observacao": {
+        "type": "string",
+        "example": "Observação da exceção"
+       },
+       "colaborador": {
+        "$ref": "#/definitions/Colaborador"
+       },
+       "data_referencia": {
+        "type": "string",
+        "example": "2026-09-01"
+       }
+      }
+     }
+    },
+    "12.345.678/9012-34": {
+     "type": "array",
+     "example": [],
+     "items": {}
+    }
+   }
+  },
+  "ExcecoesPendentesRetorno": {
+   "type": "object",
+   "properties": {
+    "excecoes": {
+     "$ref": "#/definitions/ExcecaoResponse"
+    },
+    "next": {
+     "type": "string",
+     "example": "/excecoes_pendentes?from=X&page=ID_PAGINACAO"
+    }
+   }
+  },
+  "ExcecoesRetroativasRetorno": {
+   "type": "object",
+   "properties": {
+    "excecoes": {
+     "$ref": "#/definitions/ExcecaoResponse"
+    },
+    "next": {
+     "type": "string",
+     "example": "/excecoes_retroativas?from=X&page=ID_PAGINACAO"
+    }
+   }
+  },
+  "MarcacaoResponse": {
+   "type": "object",
+   "properties": {
+    "01.234.567/8901-23": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "nsr": {
+        "type": "number",
+        "example": 1
+       },
+       "id": {
+        "type": "string",
+        "example": "123"
+       },
+       "fuso": {
+        "type": "string",
+        "example": "-03:00"
+       },
+       "data_hora": {
+        "type": "string",
+        "example": "2026-09-01 10:00"
+       },
+       "colaborador": {
+        "$ref": "#/definitions/Colaborador"
+       },
+       "empresa": {
+        "$ref": "#/definitions/DadosEmpresa"
+       },
+       "dispositivo": {
+        "$ref": "#/definitions/DispositivoMarcacao"
+       }
+      }
+     }
+    },
+    "12.345.678/9012-34": {
+     "type": "array",
+     "example": [],
+     "items": {}
+    }
+   }
+  },
+  "MarcacoesPendentesRetorno": {
+   "type": "object",
+   "properties": {
+    "marcacoes": {
+     "$ref": "#/definitions/MarcacaoResponse"
+    },
+    "next": {
+     "type": "string",
+     "example": "/marcacoes_pendentes?from=X&page=ID_PAGINACAO"
+    }
+   }
+  },
+  "MarcacoesRetroativasRetorno": {
+   "type": "object",
+   "properties": {
+    "marcacoes": {
+     "$ref": "#/definitions/MarcacaoResponse"
+    },
+    "next": {
+     "type": "string",
+     "example": "/marcacoes_retroativas?from=X&page=ID_PAGINACAO"
+    }
+   }
+  },
+  "JornadaPrevistaOuRealizadaAPI": {
+   "type": "object",
+   "properties": {
+    "ocorrencia": {
+     "type": "object",
+     "properties": {
+      "descricao": {
+       "type": "string",
+       "example": "Descrição da ocorrência conforme cadastrado no Flit Manager"
+      },
+      "tipo": {
+       "type": "string",
+       "example": "Abono | Afastado | Atestado | Dia trabalhado | Falta | Falta BH | Férias | Folga | Jornada externa | Suspensão | Suspensão de contrato"
+      }
+     }
+    },
+    "periodos": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "entrada": {
+        "type": "object",
+        "properties": {
+         "fuso": {
+          "type": "string",
+          "example": "-03:00"
+         },
+         "data_hora": {
+          "type": "string",
+          "example": "2026-09-01 14:00"
+         },
+         "origem": {
+          "type": "string",
+          "example": "flit | flit multi | flit multi web | flit web | importacao afd | lancamento | manager | marcacao pre assinalada | solicitacao usuario"
+         }
+        }
+       },
+       "saida": {
+        "type": "object",
+        "properties": {
+         "fuso": {
+          "type": "string",
+          "example": "-03:00"
+         },
+         "data_hora": {
+          "type": "string",
+          "example": "2026-09-01 18:00"
+         },
+         "origem": {
+          "type": "string",
+          "example": "flit | flit multi | flit multi web | flit web | importacao afd | lancamento | manager | marcacao pre assinalada | solicitacao usuario"
+         }
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "JornadaResponse": {
+   "type": "object",
+   "properties": {
+    "01.234.567/8901-23": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "properties": {
+       "data": {
+        "type": "string",
+        "example": "2026-09-01"
+       },
+       "colaborador": {
+        "$ref": "#/definitions/ColaboradorJornada"
+       },
+       "banco_horas": {
+        "type": "number",
+        "example": 0
+       },
+       "horas_extras": {
+        "type": "number",
+        "example": 0
+       },
+       "horas_normais": {
+        "type": "number",
+        "example": 0
+       },
+       "horas_noturnas": {
+        "type": "number",
+        "example": 0
+       },
+       "horas_negativas": {
+        "type": "number",
+        "example": 0
+       },
+       "horas_noturnas_extras": {
+        "type": "number",
+        "example": 0
+       },
+       "jornada_prevista": {
+        "$ref": "#/definitions/JornadaPrevistaOuRealizadaAPI"
+       },
+       "jornada_realizada": {
+        "$ref": "#/definitions/JornadaPrevistaOuRealizadaAPI"
+       },
+       "historico": {
+        "type": "array",
+        "example": [
+         "01-09-2026 08:01:51 - Ocorrência de Falta adicionada por Robô do Flit",
+         "01-09-2026 15:47:26 - Ocorrência da jornada realizada alterada de Falta para Dia trabalhado por SUPERVISOR"
+        ],
+        "items": {
+         "type": "string"
+        }
+       }
+      }
+     }
+    },
+    "12.345.678/9012-34": {
+     "type": "array",
+     "example": [],
+     "items": {}
+    }
+   }
+  },
+  "JornadasResponse": {
+   "type": "object",
+   "properties": {
+    "jornadas": {
+     "$ref": "#/definitions/JornadaResponse"
+    },
+    "next": {
+     "type": "string",
+     "example": "/jornadas?from=X&page=ID_PAGINACAO"
+    }
+   }
+  },
+  "ComprovanteMarcacaoRetorno": {
+   "type": "object",
+   "properties": {
+    "comprovante": {
+     "type": "string",
+     "example": "BASE_64_COMPROVANTE_PDF"
+    }
+   }
+  },
+  "FotoMarcacaoRetorno": {
+   "type": "object",
+   "properties": {
+    "foto": {
+     "type": "string",
+     "example": "BASE_64_FOTO_MARCAÇÃO_JPG"
+    }
+   }
+  },
+  "EmpresaResponse": {
+   "type": "object",
+   "properties": {
+    "id": {
+     "type": "string",
+     "example": "123"
+    },
+    "documento": {
+     "type": "string",
+     "example": "12.345.678/9012-34"
+    },
+    "razao": {
+     "type": "string",
+     "example": "Razão Social da empresa"
+    },
+    "fantasia": {
+     "type": "string",
+     "example": "Nome Fantasia da empresa"
+    },
+    "endereco": {
+     "$ref": "#/definitions/EnderecoEmpresa"
+    },
+    "parametros": {
+     "$ref": "#/definitions/ParametrosEmpresa"
+    }
+   }
+  },
+  "EmpresasRetorno": {
+   "type": "object",
+   "properties": {
+    "empresas": {
+     "type": "array",
+     "items": {
+      "$ref": "#/definitions/EmpresaResponse"
+     }
+    },
+    "next": {
+     "type": "string",
+     "example": "/empresas?from=X&page=ID_PAGINACAO"
+    }
+   }
+  }
+ }
+}

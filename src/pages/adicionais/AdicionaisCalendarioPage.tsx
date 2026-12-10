@@ -34,6 +34,7 @@ import { adicionalTitular30, contarDiasFeriadoEscalado, contarDiasTransferidos, 
 import { adicionaisEfetivos, temAdicionalNoVinculo } from '@/lib/adicionais/adicionaisDoVinculo'
 import { listarFeriados, type Feriado } from '@/lib/adicionais/feriados'
 import { buscarUltimoArquivoDoPeriodo, type PontoEspelhoArquivo } from '@/lib/adicionais/pontoEspelhoArquivos'
+import { usePontoFlit } from '@/hooks/usePontoFlit'
 import type { VinculoAdicional, StatusDiaAdicional, DiaCalendarioAdicional, ContratoAdicional, AdicionalTipo } from '@/types/adicionais'
 
 const EMOJI_STATUS: Record<StatusDiaAdicional, string> = {
@@ -111,6 +112,9 @@ export function AdicionaisCalendarioPage() {
   // Espelho mais recente do período (migration 109) — alimenta o aviso
   // "Ponto importado até dd/mm" quando a importação cobre só parte do período.
   const [arquivoPeriodo, setArquivoPeriodo] = useState<PontoEspelhoArquivo | null>(null)
+  // Integração diária do Flit (migration 186): com o sync GRAVANDO, o banner
+  // "Ponto do Flit até dd/mm" substitui o do espelho PDF (que vira reserva).
+  const { ultimaOk: ultimoSyncFlit } = usePontoFlit()
   const [alteracoes, setAlteracoes] = useState<Record<string, DiaCalendarioAdicional>>({})
   const [modalSubstituto, setModalSubstituto] = useState<{ vinculo: VinculoAdicional; data: string } | null>(null)
   const [buscaSubstituto, setBuscaSubstituto] = useState('')
@@ -140,6 +144,12 @@ export function AdicionaisCalendarioPage() {
     const data = new Date(periodoAno, periodoMes, 19)
     return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, '0')}-${String(data.getDate()).padStart(2, '0')}`
   }, [periodoAno, periodoMes])
+
+  // Último dia que o sync do Flit gravou, quando ele alcança este período.
+  const flitAtePeriodo =
+    ultimoSyncFlit?.modo === 'gravar' && ultimoSyncFlit.ponto_ate && ultimoSyncFlit.ponto_ate >= periodoInicio
+      ? ultimoSyncFlit.ponto_ate
+      : null
 
   const periodoLabel = useMemo(() => {
     return `${formatarDataBR(periodoInicio)} a ${formatarDataBR(periodoFim)}`
@@ -798,7 +808,21 @@ export function AdicionaisCalendarioPage() {
 
       {/* Importação parcial: o espelho do período foi gerado antes do fim —
           os dias após `ponto_ate` são previsão da escala, não ponto importado */}
-      {arquivoPeriodo?.ponto_ate && arquivoPeriodo.ponto_ate < periodoFim && (
+      {flitAtePeriodo && flitAtePeriodo < periodoFim && (
+        <ModuleCard>
+          <div className="flex items-start gap-2 text-sm text-blue-800 bg-blue-50 border border-blue-200 px-3 py-2 rounded-lg">
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+            <span>
+              Ponto do Flit até <strong>{formatarDataBR(flitAtePeriodo)}</strong> (atualizado automaticamente toda madrugada).
+              O período vai até <strong>{formatarDataBR(periodoFim)}</strong> — os dias seguintes são
+              {' '}<strong>previsão da escala</strong> (tracejados).
+            </span>
+          </div>
+        </ModuleCard>
+      )}
+
+      {/* Reserva: espelho PDF — só quando o Flit não cobre este período */}
+      {!flitAtePeriodo && arquivoPeriodo?.ponto_ate && arquivoPeriodo.ponto_ate < periodoFim && (
         <ModuleCard>
           <div className="flex items-start gap-2 text-sm text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
             <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />

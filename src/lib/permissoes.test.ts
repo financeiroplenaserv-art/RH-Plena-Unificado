@@ -158,9 +158,9 @@ describe('Permissões de adicionais contratuais', () => {
 })
 
 describe('Permissões de ocorrências', () => {
-  it('gestor, rh, dp1, dp2, mesa e financeiro criam ocorrências', () => {
+  it('gestor, rh, dp1, dp2, mesa, inspetoria e financeiro criam ocorrências (inspetoria: decisão de 09/12/2026)', () => {
     expect(perfisQuePermitem(podeCriarOcorrencia).sort()).toEqual(
-      ['admin', 'adm', 'gestor', 'rh', 'dp1', 'dp2', 'mesa', 'financeiro'].sort()
+      ['admin', 'adm', 'gestor', 'rh', 'dp1', 'dp2', 'mesa', 'inspetoria', 'financeiro'].sort()
     )
   })
 

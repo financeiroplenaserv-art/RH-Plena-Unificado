@@ -44,6 +44,7 @@ import {
   ImportarRhPage,
   ModelosPage,
   AlertasPage,
+  FaltasAtestadosFlitPage,
   VrProjetosPage,
   VrProjetoFormPage,
   VrProjetoDetailPage,
@@ -407,6 +408,14 @@ function App() {
                 element={
                   <ProtectedRoute user={user} permissao={{ recurso: 'rota', acao: 'alertas' }}>
                     <AlertasPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/rh/faltas-flit"
+                element={
+                  <ProtectedRoute user={user} permissao={{ recurso: 'ocorrencia', acao: 'criar' }}>
+                    <FaltasAtestadosFlitPage />
                   </ProtectedRoute>
                 }
               />

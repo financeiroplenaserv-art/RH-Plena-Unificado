@@ -13,6 +13,7 @@ import type {
   CeuPedidoItem, MatComentario, MatReabertura, MatStatusLink, ResultadoSubstituicaoItem,
 } from '@/types/materiais'
 import type { BiAnalise, BiChecklist, BiChecklistQa, BiColeta, BiEvento, BiLocal, BiSyncLog } from '@/types/bi'
+import type { PontoFlitDia, PontoFlitSyncLog, PontoFlitFilaItem } from '@/types/pontoFlit'
 import type { FeriasFuncao, FeriasSolicitacao, FeriasFerista, FeriasAlocacao, FeriasRegra } from '@/types/ferias'
 import type {
   VtBilhete,
@@ -1009,6 +1010,25 @@ export type Database = {
         Update: Partial<VtCobertura> & Record<string, unknown>
         Relationships: []
       }
+      // Integração diária do Flit (migration 186)
+      ponto_flit_dias: {
+        Row: PontoFlitDia & Record<string, unknown>
+        Insert: Partial<PontoFlitDia> & Record<string, unknown>
+        Update: Partial<PontoFlitDia> & Record<string, unknown>
+        Relationships: []
+      }
+      ponto_flit_sync_log: {
+        Row: PontoFlitSyncLog & Record<string, unknown>
+        Insert: Partial<PontoFlitSyncLog> & Record<string, unknown>
+        Update: Partial<PontoFlitSyncLog> & Record<string, unknown>
+        Relationships: []
+      }
+      ponto_flit_fila: {
+        Row: PontoFlitFilaItem & Record<string, unknown>
+        Insert: Partial<PontoFlitFilaItem> & Record<string, unknown>
+        Update: Partial<PontoFlitFilaItem> & Record<string, unknown>
+        Relationships: []
+      }
       // Extra no mês por pessoa (migration 176)
       vt_extras_mensais: {
         Row: VtExtraMensal & Record<string, unknown>
@@ -1107,6 +1127,14 @@ export type Database = {
     // eslint-disable-next-line @typescript-eslint/no-empty-object-type
     Views: {}
     Functions: {
+      flit_confirmar_item_fila: {
+        Args: { p_id: string; p_ocorrencia_id: string }
+        Returns: { id: string; status: string; ocorrencia_id: string }
+      }
+      flit_descartar_item_fila: {
+        Args: { p_id: string; p_motivo: string }
+        Returns: { id: string; status: string }
+      }
       vt_registrar_envio_comunicados: {
         Args: {
           p_lote_id: string

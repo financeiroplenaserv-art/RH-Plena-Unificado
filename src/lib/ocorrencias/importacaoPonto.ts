@@ -4,6 +4,141 @@
 // de cada página e a lista de colaboradores como parâmetros.
 import { TIPOS_OCORRENCIA, exigeDocumento } from './tiposOcorrencia'
 
+// >>> SYNC-FLIT: INÍCIO
+// Núcleo do agrupamento de faltas e atestados. É a MESMA regra do PDF e da
+// integração diária com o Flit: este bloco é copiado VERBATIM para a Edge
+// Function supabase/functions/sync-flit/index.ts por
+// scripts/sincronizar-sync-flit.mjs (deploy de arquivo único). Edite AQUI e
+// rode o script; o teste jornadasFlit.test.ts falha se a cópia divergir.
+// Não usar imports dentro deste bloco.
+
+export type ClassificacaoDia = 'trabalhado' | 'falta' | 'atestado' | 'nao_trabalhado' | 'outro'
+
+/** Mínimo de que o agrupamento precisa de cada dia (PDF ou Flit). */
+export interface DiaAgrupavel {
+  data: string // ISO yyyy-mm-dd
+  classificacao: ClassificacaoDia
+  justificativa: string
+}
+
+export const TIPO_OCORRENCIA_FALTA = 'Falta Injustificada'
+export const TIPO_OCORRENCIA_ATESTADO = 'Falta Justificada (atestado)'
+export const TIPO_OCORRENCIA_LICENCA_ATE_15 = 'Licença Médica (até 15 dias)'
+export const TIPO_OCORRENCIA_LICENCA_INSS = 'Licença Médica (acima 15 dias — INSS)'
+
+const LIMIAR_ATESTADO_DIAS = 8
+const LIMIAR_LICENCA_DIAS = 15
+
+function paraUTC(iso: string): number {
+  const [a, m, d] = iso.split('-').map(Number)
+  return Date.UTC(a, m - 1, d)
+}
+
+function diffDias(inicioISO: string, fimISO: string): number {
+  return Math.round((paraUTC(fimISO) - paraUTC(inicioISO)) / 86400000)
+}
+
+function somarDias(iso: string, n: number): string {
+  const dt = new Date(paraUTC(iso) + n * 86400000)
+  return dt.toISOString().slice(0, 10)
+}
+
+function tipoPorDuracao(dias: number): string {
+  if (dias <= LIMIAR_ATESTADO_DIAS) return TIPO_OCORRENCIA_ATESTADO
+  if (dias <= LIMIAR_LICENCA_DIAS) return TIPO_OCORRENCIA_LICENCA_ATE_15
+  return TIPO_OCORRENCIA_LICENCA_INSS
+}
+
+/** Grupo de dias que vira UMA ocorrência (falta ou atestado/licença). */
+export interface GrupoOcorrenciaPonto<D extends DiaAgrupavel = DiaAgrupavel> {
+  natureza: 'falta' | 'atestado'
+  tipo: string
+  dataInicio: string
+  dataFim: string
+  dias: number // dias corridos do período
+  registros: D[]
+}
+
+/**
+ * Agrupa os dias de UM colaborador em ocorrências:
+ * - Faltas: agrupa apenas dias estritamente consecutivos (1 dia corrido de diferença).
+ * - Atestados: funde dias "pulando" apenas dias não trabalhados (Folga/Feriado/Férias)
+ *   entre eles; dia trabalhado, falta ou outra categoria no meio quebra o período.
+ *   Dia ausente não bloqueia a fusão. O tipo sai da duração em dias corridos.
+ */
+export function agruparFaltasAtestados<D extends DiaAgrupavel>(entrada: D[]): GrupoOcorrenciaPonto<D>[] {
+  const dias = [...entrada].sort((a, b) => a.data.localeCompare(b.data))
+  const porData = new Map(dias.map((d) => [d.data, d]))
+  const resultado: GrupoOcorrenciaPonto<D>[] = []
+
+  const fecharFalta = (grupo: D[]) => {
+    resultado.push({
+      natureza: 'falta',
+      tipo: TIPO_OCORRENCIA_FALTA,
+      dataInicio: grupo[0].data,
+      dataFim: grupo[grupo.length - 1].data,
+      dias: grupo.length,
+      registros: grupo,
+    })
+  }
+
+  // Faltas — somente consecutivas
+  let grupoFaltas: D[] = []
+  for (const d of dias) {
+    if (d.classificacao !== 'falta') continue
+    const anterior = grupoFaltas[grupoFaltas.length - 1]
+    if (anterior && diffDias(anterior.data, d.data) === 1) {
+      grupoFaltas.push(d)
+    } else {
+      if (grupoFaltas.length > 0) fecharFalta(grupoFaltas)
+      grupoFaltas = [d]
+    }
+  }
+  if (grupoFaltas.length > 0) fecharFalta(grupoFaltas)
+
+  // Atestados — funde se todos os dias entre dois atestados forem não trabalhados
+  const podeFundir = (fimAtual: string, proximo: string): boolean => {
+    for (let cursor = somarDias(fimAtual, 1); cursor < proximo; cursor = somarDias(cursor, 1)) {
+      const dia = porData.get(cursor)
+      // Dia ausente não bloqueia a fusão; qualquer outro status bloqueia
+      if (dia && dia.classificacao !== 'nao_trabalhado') return false
+    }
+    return true
+  }
+
+  const fecharAtestado = (registros: D[], inicio: string, fim: string) => {
+    const corridos = diffDias(inicio, fim) + 1
+    resultado.push({
+      natureza: 'atestado',
+      tipo: tipoPorDuracao(corridos),
+      dataInicio: inicio,
+      dataFim: fim,
+      dias: corridos,
+      registros,
+    })
+  }
+
+  let registros: D[] = []
+  let inicioAtual = ''
+  let fimAtual = ''
+  for (const d of dias) {
+    if (d.classificacao !== 'atestado') continue
+    if (registros.length > 0 && podeFundir(fimAtual, d.data)) {
+      registros.push(d)
+      fimAtual = d.data
+    } else {
+      if (registros.length > 0) fecharAtestado(registros, inicioAtual, fimAtual)
+      registros = [d]
+      inicioAtual = d.data
+      fimAtual = d.data
+    }
+  }
+  if (registros.length > 0) fecharAtestado(registros, inicioAtual, fimAtual)
+
+  return resultado.sort((a, b) => a.dataInicio.localeCompare(b.dataInicio))
+}
+// <<< SYNC-FLIT: FIM
+
 // ===================== Tipos de entrada =====================
 
 /** Item de texto posicionado vindo do pdfjs (getTextContent). */
@@ -30,8 +165,6 @@ export interface ColaboradorResumo {
 
 // ===================== Tipos de saída =====================
 
-export type ClassificacaoDia = 'trabalhado' | 'falta' | 'atestado' | 'nao_trabalhado' | 'outro'
-
 export interface DiaPonto {
   data: string // ISO yyyy-mm-dd
   realizado: string
@@ -47,6 +180,8 @@ export interface EspelhoColaborador {
   periodoInicio: string | null // dd/mm/aaaa, como impresso no cabeçalho
   periodoFim: string | null
   dias: DiaPonto[]
+  /** Origem dos dias (ausente = PDF). Só muda o texto da descrição. */
+  fonte?: 'pdf' | 'flit'
 }
 
 export type StatusMatch = 'OK' | 'NOME_DIVERGE' | 'NAO_ENCONTRADO'
@@ -85,13 +220,7 @@ export interface OcorrenciaExistente {
 // SEMPRE as mais longas primeiro ("Falta BH" antes de "Falta").
 const CATEGORIAS_PONTO = ['Falta BH', 'Suspensão', 'Afastado', 'Atestado', 'Feriado', 'Férias', 'Folga', 'Falta']
 
-const TIPO_FALTA = 'Falta Injustificada'
-const TIPO_ATESTADO = 'Falta Justificada (atestado)'
-const TIPO_LICENCA_ATE_15 = 'Licença Médica (até 15 dias)'
-const TIPO_LICENCA_INSS = 'Licença Médica (acima 15 dias — INSS)'
-
-const LIMIAR_ATESTADO_DIAS = 8
-const LIMIAR_LICENCA_DIAS = 15
+const TIPO_ATESTADO = TIPO_OCORRENCIA_ATESTADO
 
 export function normalizarCPF(cpf: string | null | undefined): string {
   return (cpf || '').replace(/\D/g, '').padStart(11, '0')
@@ -108,20 +237,6 @@ export function normalizarNome(nome: string | null | undefined): string {
 }
 
 // ===================== Datas =====================
-
-function paraUTC(iso: string): number {
-  const [a, m, d] = iso.split('-').map(Number)
-  return Date.UTC(a, m - 1, d)
-}
-
-function diffDias(inicioISO: string, fimISO: string): number {
-  return Math.round((paraUTC(fimISO) - paraUTC(inicioISO)) / 86400000)
-}
-
-function somarDias(iso: string, n: number): string {
-  const dt = new Date(paraUTC(iso) + n * 86400000)
-  return dt.toISOString().slice(0, 10)
-}
 
 export function formatarDataBR(iso: string): string {
   return iso.split('-').reverse().join('/')
@@ -271,12 +386,6 @@ export function casarColaborador(
 
 // ===================== Agrupamento e planejamento =====================
 
-function tipoPorDuracao(dias: number): string {
-  if (dias <= LIMIAR_ATESTADO_DIAS) return TIPO_ATESTADO
-  if (dias <= LIMIAR_LICENCA_DIAS) return TIPO_LICENCA_ATE_15
-  return TIPO_LICENCA_INSS
-}
-
 function dadosCatalogo(tipo: string): { macroGrupo: string; gravidade: string; baseLegal: string } {
   const modelo = TIPOS_OCORRENCIA.find((t) => t.tipo === tipo)
   return {
@@ -309,6 +418,10 @@ function montarDescricao(params: {
     espelho.periodoInicio && espelho.periodoFim
       ? `${espelho.periodoInicio} a ${espelho.periodoFim}`
       : 'período não identificado'
+  if (espelho.fonte === 'flit') {
+    partes.push('Importado do ponto do Flit (integração diária), confirmado pela fila de faltas e atestados.')
+    return partes.join('\n')
+  }
   partes.push(`Importado do espelho de ponto ${periodoEspelho} (página ${espelho.pagina} do PDF).`)
   return partes.join('\n')
 }
@@ -328,64 +441,49 @@ function basePlanejada(
   }
 }
 
-function planejarFalta(
-  grupo: DiaPonto[],
-  espelho: EspelhoColaborador,
-  colaborador: ColaboradorResumo | null,
-  match: StatusMatch
-): OcorrenciaPlanejada {
-  const inicio = grupo[0].data
-  const fim = grupo[grupo.length - 1].data
-  const dias = grupo.length
-  const titulo =
-    dias === 1
-      ? `Falta injustificada em ${formatarDataBR(inicio)}`
-      : `Falta injustificada — ${dias} dias (${formatarDataBR(inicio)} a ${formatarDataBR(fim)})`
-  const justificativas = [...new Set(grupo.map((d) => d.justificativa).filter(Boolean))]
-  return {
-    ...basePlanejada(espelho, colaborador, match),
-    tipo: TIPO_FALTA,
-    ...dadosCatalogo(TIPO_FALTA),
-    titulo,
-    descricao: montarDescricao({ inicio, fim, dias, justificativas, espelho }),
-    dataInicio: inicio,
-    dataFim: fim,
-    dias,
-    status: exigeDocumento(TIPO_FALTA) ? 'Pendente' : 'Ativa',
-    justificativas,
-    avisos: [],
-  }
-}
-
 /** Extrai "N dias" de uma justificativa de ponto (ex.: "Atestado 5 dias"). */
 export function extrairDiasDeclarados(justificativa: string): number | null {
   const m = justificativa.match(/(\d+)\s*dias?\b/i)
   return m ? Number(m[1]) : null
 }
 
-function planejarAtestado(
-  registros: DiaPonto[],
-  inicio: string,
-  fim: string,
+/**
+ * Converte UM grupo (saída de `agruparFaltasAtestados`) na ocorrência
+ * planejada — título, descrição, catálogo e status inicial (Pendente quando o
+ * tipo exige documento). Usado pelo PDF e pela confirmação da fila do Flit:
+ * a mesma regra nos dois caminhos.
+ */
+export function planejarOcorrenciaDoGrupo(
+  grupo: GrupoOcorrenciaPonto<DiaAgrupavel>,
   espelho: EspelhoColaborador,
   colaborador: ColaboradorResumo | null,
   match: StatusMatch
 ): OcorrenciaPlanejada {
-  const dias = diffDias(inicio, fim) + 1 // dias corridos do período
-  const tipo = tipoPorDuracao(dias)
-  const titulo =
-    tipo === TIPO_ATESTADO
-      ? `Atestado de ${dias} ${dias === 1 ? 'dia' : 'dias'}`
-      : `Licença médica de ${dias} dias`
-  const justificativas = [...new Set(registros.map((d) => d.justificativa).filter(Boolean))]
+  const inicio = grupo.dataInicio
+  const fim = grupo.dataFim
+  const dias = grupo.dias
+  const tipo = grupo.tipo
+  const justificativas = [...new Set(grupo.registros.map((d) => d.justificativa).filter(Boolean))]
 
+  let titulo: string
   const avisos: string[] = []
-  for (const j of justificativas) {
-    const declarados = extrairDiasDeclarados(j)
-    if (declarados !== null && declarados !== dias) {
-      avisos.push(
-        `A justificativa do ponto menciona ${declarados} ${declarados === 1 ? 'dia' : 'dias'}, mas o período calculado é de ${dias} ${dias === 1 ? 'dia' : 'dias'} (usado o calculado).`
-      )
+  if (grupo.natureza === 'falta') {
+    titulo =
+      dias === 1
+        ? `Falta injustificada em ${formatarDataBR(inicio)}`
+        : `Falta injustificada — ${dias} dias (${formatarDataBR(inicio)} a ${formatarDataBR(fim)})`
+  } else {
+    titulo =
+      tipo === TIPO_ATESTADO
+        ? `Atestado de ${dias} ${dias === 1 ? 'dia' : 'dias'}`
+        : `Licença médica de ${dias} dias`
+    for (const j of justificativas) {
+      const declarados = extrairDiasDeclarados(j)
+      if (declarados !== null && declarados !== dias) {
+        avisos.push(
+          `A justificativa do ponto menciona ${declarados} ${declarados === 1 ? 'dia' : 'dias'}, mas o período calculado é de ${dias} ${dias === 1 ? 'dia' : 'dias'} (usado o calculado).`
+        )
+      }
     }
   }
 
@@ -409,62 +507,16 @@ function planejarAtestado(
  * - Faltas: agrupa apenas dias estritamente consecutivos (1 dia corrido de diferença).
  * - Atestados: funde dias "pulando" apenas dias não trabalhados (Folga/Feriado/Férias)
  *   entre eles; dia trabalhado, falta ou outra categoria no meio quebra o período.
+ * O agrupamento está em `agruparFaltasAtestados` (compartilhado com o Flit).
  */
 export function planejarOcorrencias(
   espelho: EspelhoColaborador,
   colaborador: ColaboradorResumo | null,
   match: StatusMatch
 ): OcorrenciaPlanejada[] {
-  const dias = [...espelho.dias].sort((a, b) => a.data.localeCompare(b.data))
-  const porData = new Map(dias.map((d) => [d.data, d]))
-  const resultado: OcorrenciaPlanejada[] = []
-
-  // Faltas — somente consecutivas
-  let grupoFaltas: DiaPonto[] = []
-  for (const d of dias) {
-    if (d.classificacao !== 'falta') continue
-    const anterior = grupoFaltas[grupoFaltas.length - 1]
-    if (anterior && diffDias(anterior.data, d.data) === 1) {
-      grupoFaltas.push(d)
-    } else {
-      if (grupoFaltas.length > 0) resultado.push(planejarFalta(grupoFaltas, espelho, colaborador, match))
-      grupoFaltas = [d]
-    }
-  }
-  if (grupoFaltas.length > 0) resultado.push(planejarFalta(grupoFaltas, espelho, colaborador, match))
-
-  // Atestados — funde se todos os dias entre dois atestados forem não trabalhados
-  const podeFundir = (fimAtual: string, proximo: string): boolean => {
-    for (let cursor = somarDias(fimAtual, 1); cursor < proximo; cursor = somarDias(cursor, 1)) {
-      const dia = porData.get(cursor)
-      // Dia ausente do espelho não bloqueia a fusão; qualquer outro status bloqueia
-      if (dia && dia.classificacao !== 'nao_trabalhado') return false
-    }
-    return true
-  }
-
-  let registros: DiaPonto[] = []
-  let inicioAtual = ''
-  let fimAtual = ''
-  for (const d of dias) {
-    if (d.classificacao !== 'atestado') continue
-    if (registros.length > 0 && podeFundir(fimAtual, d.data)) {
-      registros.push(d)
-      fimAtual = d.data
-    } else {
-      if (registros.length > 0) {
-        resultado.push(planejarAtestado(registros, inicioAtual, fimAtual, espelho, colaborador, match))
-      }
-      registros = [d]
-      inicioAtual = d.data
-      fimAtual = d.data
-    }
-  }
-  if (registros.length > 0) {
-    resultado.push(planejarAtestado(registros, inicioAtual, fimAtual, espelho, colaborador, match))
-  }
-
-  return resultado.sort((a, b) => a.dataInicio.localeCompare(b.dataInicio))
+  return agruparFaltasAtestados(espelho.dias).map((grupo) =>
+    planejarOcorrenciaDoGrupo(grupo, espelho, colaborador, match)
+  )
 }
 
 // ===================== Deduplicação =====================

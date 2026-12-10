@@ -15,10 +15,12 @@ import { formatarData, formatarDataDeTimestamp } from '@/lib/utils'
 import { rotuloCompetencia } from '@/lib/vt/carga'
 import { formatarCentavos } from '@/lib/vt/bilhetes'
 import { coberturaDoConjunto } from '@/lib/vt/escolherEspelho'
+import { fonteSugeridaFechamento, limitesDoMes, type FonteFechamento } from '@/lib/vt/fechamentoFlit'
 import {
   periodosDePontoDoMes,
   useVtFechamento,
   type EspelhosDoPeriodo,
+  type PontoFlitDoMes,
   type PreviaFechamento,
 } from '@/hooks/useVtFechamento'
 import { InstrucoesFechamento } from '@/pages/vt/InstrucoesArquivosVt'
@@ -72,7 +74,7 @@ function SeletorEspelhos({
       </p>
       {arquivos.length === 0 ? (
         <p className="rounded-lg border border-dashed border-border px-3 py-2 text-[12px] text-muted-foreground">
-          Nenhum espelho deste período foi enviado ainda. Envie em Adicionais → Importar Ponto.
+          Nenhum espelho deste período foi enviado. Ele é enviado pela importação manual por PDF em Adicionais → Ponto do Flit (admin).
         </p>
       ) : (
         <div className="space-y-1 rounded-lg border border-border px-3 py-2">
@@ -111,6 +113,78 @@ function SeletorEspelhos({
   )
 }
 
+function trechos(faltando: { de: string; ate: string }[]): string {
+  return faltando.map((f) => (f.de === f.ate ? formatarData(f.de) : `${formatarData(f.de)} a ${formatarData(f.ate)}`)).join(', ')
+}
+
+/**
+ * Qual ponto a conferência usa: o Flit (padrão quando cobre o mês) ou os
+ * espelhos PDF (reserva). Sempre deixa claro qual fonte está em uso.
+ */
+export function FonteDoPonto({
+  competencia,
+  flit,
+  fonte,
+  onTrocar,
+}: {
+  competencia: string
+  flit: PontoFlitDoMes
+  fonte: FonteFechamento
+  onTrocar: (f: FonteFechamento) => void
+}) {
+  const [inicio, fim] = limitesDoMes(competencia)
+  if (!flit.disponivel) {
+    return (
+      <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-800">
+        Falta aplicar a migration 186 (integração com o Flit). Fonte em uso: <strong>espelhos PDF</strong>.
+      </p>
+    )
+  }
+  const c = flit.cobertura
+  const textoCobertura = !c || c.diasCobertos === 0
+    ? 'sem nenhum dado do Flit neste mês'
+    : c.completo
+      ? `cobre ${formatarData(inicio)} a ${formatarData(fim)} — completo`
+      : `ponto do Flit até ${formatarData(c.ultimoDia)} · faltam dias: ${trechos(c.faltando)}`
+  return (
+    <div className="mt-4 space-y-1.5">
+      <Label>Fonte do ponto</Label>
+      <div className="flex flex-col gap-1 rounded-lg border border-border px-3 py-2 text-[12px]">
+        <label className="flex cursor-pointer items-start gap-2">
+          <input
+            type="radio"
+            name="fonte-fechamento"
+            className="mt-0.5 size-4 accent-primary"
+            checked={fonte === 'flit'}
+            onChange={() => onTrocar('flit')}
+            disabled={!c || c.diasCobertos === 0}
+          />
+          <span>
+            <span className="font-medium text-foreground">Ponto do Flit (integração diária)</span>
+            <span className={`block ${c?.completo ? 'text-emerald-700' : 'text-amber-700'}`}>{textoCobertura}</span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2">
+          <input
+            type="radio"
+            name="fonte-fechamento"
+            className="mt-0.5 size-4 accent-primary"
+            checked={fonte === 'pdf'}
+            onChange={() => onTrocar('pdf')}
+          />
+          <span>
+            <span className="font-medium text-foreground">Espelhos PDF (reserva)</span>
+            <span className="block text-muted-foreground">use quando o Flit não cobrir o mês</span>
+          </span>
+        </label>
+      </div>
+      <p className="text-[12px] text-muted-foreground">
+        Fonte em uso: <strong>{fonte === 'flit' ? 'ponto do Flit' : 'espelhos PDF'}</strong>
+      </p>
+    </div>
+  )
+}
+
 function ListaDias({ titulo, cor, linhas }: { titulo: string; cor: string; linhas: string[] }) {
   return (
     <div>
@@ -128,7 +202,7 @@ function ListaDias({ titulo, cor, linhas }: { titulo: string; cor: string; linha
   )
 }
 
-function LinhaPrevia({ p }: { p: PreviaFechamento }) {
+function LinhaPrevia({ p, fonte }: { p: PreviaFechamento; fonte: FonteFechamento }) {
   const [aberto, setAberto] = useState(false)
   const r = p.resultado
   const temDias =
@@ -196,7 +270,9 @@ function LinhaPrevia({ p }: { p: PreviaFechamento }) {
         ) : (
           <td colSpan={7} className="px-4 py-2.5 text-muted-foreground">
             {p.semEspelho
-              ? 'Não aparece em nenhum dos espelhos — confira o CPF no cadastro'
+              ? fonte === 'flit'
+                ? 'Não aparece no ponto do Flit deste mês — confira o CPF no Flit e no cadastro'
+                : 'Não aparece em nenhum dos espelhos — confira o CPF no cadastro'
               : 'Carga antiga, sem datas por posto — só cargas geradas após 23/10/2026 podem ser fechadas'}
           </td>
         )}
@@ -256,6 +332,8 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
     carregarCargas,
     espelhosDoMes,
     processar,
+    pontoFlitDoMes,
+    processarFlit,
     gravar,
   } = useVtFechamento()
 
@@ -266,6 +344,11 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   const [gravando, setGravando] = useState(false)
   const [mostrarTodos, setMostrarTodos] = useState(false)
+  // Fonte do ponto (decisão da gestora, 09/12/2026): o Flit (ponto_flit_dias)
+  // quando cobre o mês inteiro; os espelhos PDF ficam como reserva.
+  const [flit, setFlit] = useState<PontoFlitDoMes | null>(null)
+  const [fonte, setFonte] = useState<FonteFechamento>('pdf')
+  const [fonteUsada, setFonteUsada] = useState<FonteFechamento>('pdf')
 
   useEffect(() => {
     void listarCompetencias().then(() => setCompetenciasCarregadas(true))
@@ -277,16 +360,22 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
       setEspelhosA(null)
       setEspelhosB(null)
       setSelecionados(new Set())
+      setFlit(null)
+      setFonte('pdf')
       if (!comp) return
       await carregarCargas(comp)
-      const dados = await espelhosDoMes(comp)
+      const [dados, pontoFlit] = await Promise.all([espelhosDoMes(comp), pontoFlitDoMes(comp)])
+      if (pontoFlit) {
+        setFlit(pontoFlit)
+        setFonte(fonteSugeridaFechamento(pontoFlit.disponivel, pontoFlit.cobertura))
+      }
       if (!dados) return
       setEspelhosA(dados.a)
       setEspelhosB(dados.b)
       // Sugestão: o conjunto de arquivos que cobre cada período.
       setSelecionados(new Set([...dados.a.sugeridos, ...dados.b.sugeridos].map((a) => a.id)))
     },
-    [carregarCargas, espelhosDoMes]
+    [carregarCargas, espelhosDoMes, pontoFlitDoMes]
   )
 
   const alternar = useCallback((id: string) => {
@@ -342,9 +431,17 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
   }, [mostrarTodos, previas])
 
   const processarFechamento = async () => {
-    if (!competencia || arquivosEscolhidos.length === 0) return
-    await processar(competencia, arquivosEscolhidos)
+    if (!competencia) return
+    if (fonte === 'flit') {
+      if (!flit || flit.linhas.length === 0) return
+      if (processarFlit(competencia, flit.linhas)) setFonteUsada('flit')
+      return
+    }
+    if (arquivosEscolhidos.length === 0) return
+    if (await processar(competencia, arquivosEscolhidos)) setFonteUsada('pdf')
   }
+
+  const podeProcessar = fonte === 'flit' ? (flit?.linhas.length ?? 0) > 0 : arquivosEscolhidos.length > 0
 
   const gravarFechamento = async () => {
     setGravando(true)
@@ -357,7 +454,7 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
     <div className="space-y-4">
       <ModuleCard
         title="Fechamento do mês"
-        description="Depois do ponto fechado: confere cada dia da carga no espelho real — faltou, desconta; trabalhou fora da carga (troca de plantão), credita. Os dois entram na carga seguinte."
+        description="Depois do ponto fechado: confere cada dia da carga no ponto real (Flit; espelho PDF como reserva) — faltou, desconta; trabalhou fora da carga (troca de plantão), credita. Os dois entram na carga seguinte."
       >
         <div className="mb-4">
           <InstrucoesFechamento />
@@ -384,7 +481,7 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
               </Select>
             )}
           </div>
-          {periodos && (
+          {periodos && fonte === 'pdf' && (
             <>
               <SeletorEspelhos
                 rotulo="Espelhos do 1º período (dias 1 a 19)"
@@ -403,17 +500,26 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
             </>
           )}
         </div>
+        {competencia && flit && (
+          <FonteDoPonto competencia={competencia} flit={flit} fonte={fonte} onTrocar={setFonte} />
+        )}
         {competencia && (
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <ModuleButton
               size="sm"
               onClick={processarFechamento}
-              disabled={arquivosEscolhidos.length === 0 || loading || processando}
+              disabled={!podeProcessar || loading || processando}
             >
               <ArrowDownToLine className="size-4" />
-              {processando ? 'Lendo os espelhos...' : 'Conferir no ponto'}
+              {processando ? 'Lendo os espelhos...' : fonte === 'flit' ? 'Conferir no ponto do Flit' : 'Conferir nos espelhos PDF'}
             </ModuleButton>
-            {periodoBIncompleto && (
+            {fonte === 'flit' && flit?.cobertura && !flit.cobertura.completo && (
+              <p className="text-[12px] text-amber-700">
+                O Flit ainda não cobre o mês inteiro: os dias sem registro ficam como "não conferidos" (nunca
+                descontados nem creditados).
+              </p>
+            )}
+            {fonte === 'pdf' && periodoBIncompleto && (
               <p className="text-[12px] text-amber-700">
                 O 2º período não está completo: os dias sem espelho ficam como "não conferidos" (nunca descontados
                 nem creditados).
@@ -431,7 +537,7 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
 
       {previas.length > 0 && (
         <ModuleCard
-          title={`Conferência de ${rotuloCompetencia(competencia)}`}
+          title={`Conferência de ${rotuloCompetencia(competencia)} — ${fonteUsada === 'flit' ? 'ponto do Flit' : 'espelhos PDF'}`}
           description={`${totais.planejados} dias na carga · ${totais.trabalhados} trabalhados · ${totais.descontados} a descontar (− ${formatarCentavos(totais.desconto)}) · ${totais.creditados} a creditar (+ ${formatarCentavos(totais.credito)}) · ${totais.naoConferidos} não conferidos`}
         >
           {foraSemPosto.length > 0 && (
@@ -482,7 +588,7 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
               </thead>
               <tbody>
                 {previasVisiveis.map((p) => (
-                  <LinhaPrevia key={p.colaborador_id} p={p} />
+                  <LinhaPrevia key={p.colaborador_id} p={p} fonte={fonteUsada} />
                 ))}
               </tbody>
               {mostrarTodos && (
@@ -522,7 +628,11 @@ export function VtFechamentoTab({ usuarioId, podeGerenciar }: VtFechamentoTabPro
         <ModuleCard>
           <EmptyState
             icon={<FileText className="size-6" />}
-            description="Confira os espelhos marcados e clique em Conferir no ponto."
+            description={
+              fonte === 'flit'
+                ? 'Clique em Conferir no ponto do Flit.'
+                : 'Confira os espelhos marcados e clique em Conferir nos espelhos PDF.'
+            }
           />
         </ModuleCard>
       )}

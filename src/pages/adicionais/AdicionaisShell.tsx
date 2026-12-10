@@ -8,7 +8,7 @@ const TABS: ModuleTab[] = [
   { path: '/adicionais/calendario', label: 'Calendário', icon: CalendarDays },
   { path: '/adicionais/feriados', label: 'Feriados', icon: Palmtree },
   { path: '/adicionais/relatorio', label: 'Relatório', icon: ClipboardList },
-  { path: '/adicionais/importar-ponto', label: 'Importar Ponto', icon: Upload },
+  { path: '/adicionais/importar-ponto', label: 'Ponto do Flit', icon: Upload },
 ]
 
 interface AdicionaisShellProps {

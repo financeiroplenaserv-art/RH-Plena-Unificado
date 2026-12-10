@@ -19,6 +19,14 @@ import {
   type DiasEspelho,
   type ResultadoFechamento,
 } from '@/lib/vt/fechamento'
+import { estruturaAusente } from '@/lib/materiais/erros'
+import {
+  coberturaFlitDoMes,
+  diasFlitPorColaborador,
+  limitesDoMes,
+  type CoberturaFlit,
+  type LinhaPontoFlitFechamento,
+} from '@/lib/vt/fechamentoFlit'
 import type { VtCarga } from '@/types/vt'
 
 // Fechamento do VT (Fase 2b — decisão da gestora, 23/10/2026): confere a carga
@@ -44,11 +52,19 @@ export interface EspelhosDoPeriodo {
   sugeridos: PontoEspelhoArquivo[]
 }
 
+/** Ponto do Flit do mês (ponto_flit_dias — migration 186). */
+export interface PontoFlitDoMes {
+  /** false = migration 186 ainda não aplicada (42P01/PGRST205): só os espelhos PDF. */
+  disponivel: boolean
+  linhas: LinhaPontoFlitFechamento[]
+  cobertura: CoberturaFlit | null
+}
+
 export interface PreviaFechamento {
   colaborador_id: string
   nome: string
   resultado: ResultadoFechamento | null // null = carga antiga sem datas no detalhe, ou fora dos espelhos
-  semEspelho: boolean // colaborador não aparece em nenhum dos espelhos
+  semEspelho: boolean // colaborador não aparece em nenhum dos espelhos (ou no Flit)
   jaFechadoEm: string | null // updated_at do fechamento já gravado, se houver
 }
 
@@ -237,6 +253,61 @@ export function useVtFechamento() {
     [cargas, fechadosEm]
   )
 
+  /**
+   * Ponto do Flit do mês civil (todas as pessoas; paginado — o PostgREST corta
+   * em 1.000 linhas). Tabela ausente = Flit indisponível, sem erro na tela.
+   * A leitura passa pelo RLS da 186 (is_editor()): perfis fora dele recebem
+   * 0 linhas e a aba cai nos espelhos PDF.
+   */
+  const pontoFlitDoMes = useCallback(async (competencia: string): Promise<PontoFlitDoMes | null> => {
+    const [inicio, fim] = limitesDoMes(competencia)
+    const linhas: LinhaPontoFlitFechamento[] = []
+    for (let de = 0; ; de += 1000) {
+      const { data, error } = await supabase
+        .from('ponto_flit_dias')
+        .select('colaborador_id, data, tipo_realizado, tipo_previsto, tem_batida')
+        .gte('data', inicio)
+        .lte('data', fim)
+        .order('data')
+        .order('colaborador_id')
+        .range(de, de + 999)
+      if (error) {
+        if (estruturaAusente(error)) return { disponivel: false, linhas: [], cobertura: null }
+        console.error('Erro ao ler o ponto do Flit:', error.message)
+        toast.error('Erro ao ler o ponto do Flit')
+        return null
+      }
+      linhas.push(...((data ?? []) as LinhaPontoFlitFechamento[]))
+      if (!data || data.length < 1000) break
+    }
+    return { disponivel: true, linhas, cobertura: coberturaFlitDoMes(linhas, competencia) }
+  }, [])
+
+  /**
+   * Processa o fechamento pelo ponto do Flit: casamento direto por
+   * colaborador_id (o sync já casou por CPF exato). Mesma conciliação do PDF.
+   */
+  const processarFlit = useCallback(
+    (competencia: string, linhas: LinhaPontoFlitFechamento[]): boolean => {
+      if (cargas.length === 0) return false
+      const porColab = diasFlitPorColaborador(linhas, competencia)
+      const lista: PreviaFechamento[] = cargas.map((carga) => {
+        const cargaAntiga = (carga.detalhe ?? []).some((d) => d.datas === undefined)
+        const dias = porColab.get(carga.colaborador_id)
+        return {
+          colaborador_id: carga.colaborador_id,
+          nome: carga.nome,
+          resultado: !cargaAntiga && dias ? conciliarCarga(carga.detalhe ?? [], dias, 'flit') : null,
+          semEspelho: !cargaAntiga && !dias,
+          jaFechadoEm: fechadosEm.get(carga.colaborador_id) ?? null,
+        }
+      })
+      setPrevias(lista)
+      return true
+    },
+    [cargas, fechadosEm]
+  )
+
   /** Grava o fechamento (upsert por colaborador × competência — refazer não duplica). */
   const gravar = useCallback(
     async (competencia: string, usuarioId: string): Promise<boolean> => {
@@ -293,6 +364,8 @@ export function useVtFechamento() {
     carregarCargas,
     espelhosDoMes,
     processar,
+    pontoFlitDoMes,
+    processarFlit,
     gravar,
   }
 }

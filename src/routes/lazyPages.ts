@@ -16,6 +16,7 @@ export const ColaboradorFormPage = lazyNamed(() => import('@/pages/rh/Colaborado
 export const ImportarRhPage = lazyNamed(() => import('@/pages/rh/ImportarPage'), 'ImportarPage')
 export const ModelosPage = lazyNamed(() => import('@/pages/rh/ModelosPage'), 'ModelosPage')
 export const AlertasPage = lazyNamed(() => import('@/pages/rh/AlertasPage'), 'AlertasPage')
+export const FaltasAtestadosFlitPage = lazyNamed(() => import('@/pages/rh/FaltasAtestadosFlitPage'), 'FaltasAtestadosFlitPage')
 
 // VR
 export const VrProjetosPage = lazyNamed(() => import('@/pages/vr/VrProjetosPage'), 'VrProjetosPage')
@@ -47,7 +48,7 @@ export const AdicionaisVinculosPage = lazyNamed(() => import('@/pages/adicionais
 export const AdicionaisCalendarioPage = lazyNamed(() => import('@/pages/adicionais/AdicionaisCalendarioPage'), 'AdicionaisCalendarioPage')
 export const AdicionaisFeriadosPage = lazyNamed(() => import('@/pages/adicionais/AdicionaisFeriadosPage'), 'AdicionaisFeriadosPage')
 export const AdicionaisRelatorioPage = lazyNamed(() => import('@/pages/adicionais/AdicionaisRelatorioPage'), 'AdicionaisRelatorioPage')
-export const ImportarPontoPage = lazyNamed(() => import('@/pages/adicionais/ImportarPontoPage'), 'ImportarPontoPage')
+export const ImportarPontoPage = lazyNamed(() => import('@/pages/adicionais/PontoFlitPage'), 'PontoFlitPage')
 
 // Extras
 export const ExtrasLancamentosPage = lazyNamed(() => import('@/pages/extras/ExtrasLancamentosPage'), 'ExtrasLancamentosPage')

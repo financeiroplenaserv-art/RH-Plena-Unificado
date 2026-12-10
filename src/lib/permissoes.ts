@@ -49,7 +49,7 @@ export const PERMISSOES_PADRAO: Partial<Record<string, Partial<Record<string, Ni
   ocorrencia: {
     editar: ['gestor', 'rh', 'dp1', 'dp2', 'mesa'],
     cancelar: ['gestor', 'rh', 'dp1', 'mesa'],
-    criar: ['gestor', 'rh', 'dp1', 'dp2', 'mesa', 'financeiro'],
+    criar: ['gestor', 'rh', 'dp1', 'dp2', 'mesa', 'inspetoria', 'financeiro'],
     ver_detalhes: ['gestor', 'rh', 'dp1', 'dp2', 'mesa', 'inspetoria', 'financeiro'],
     aprovar: ['gestor', 'rh', 'dp1', 'dp2'],
     validar: ['dp1', 'dp2'],

@@ -28,9 +28,7 @@ import { formatarDataHora } from '@/lib/utils'
 import { useAdicionaisContratuais } from '@/hooks/useAdicionaisContratuais'
 import { useColaboradores } from '@/hooks/useColaboradores'
 import { useAuth } from '@/hooks/useAuth'
-import { AdicionaisShell } from './AdicionaisShell'
 import { ModuleCard, ModuleButton } from '@/components/layout/ModuleShell'
-import { PageHeader } from '@/components/corh/PageHeader'
 import { ConfirmDialog } from '@/components/corh/ConfirmDialog'
 import { extrairPaginasPosicionais } from '@/lib/pdfPosicional'
 import {
@@ -153,7 +151,12 @@ function espelhoComEdicoes(proc: EspelhoProcessado): EspelhoColaborador {
   }
 }
 
-export function ImportarPontoPage() {
+/**
+ * Importação manual pelo espelho PDF do Flit — RESERVA desde a integração
+ * diária (migration 186). Só admin/adm a veem, recolhida na tela Ponto do Flit.
+ * O fluxo é o mesmo de antes (reset do período + upsert + ocorrências).
+ */
+export function ImportacaoPdfReserva() {
   const { user } = useAuth()
   const podeLancarOcorrencias = user ? podeCriarOcorrencia(user.nivel_acesso) : false
   const { vinculos, listarVinculos, listarCalendario, excluirDiasCalendarioEmLote, salvarDiasCalendarioEmLote } = useAdicionaisContratuais()
@@ -677,8 +680,7 @@ export function ImportarPontoPage() {
   }
 
   return (
-    <AdicionaisShell>
-      <PageHeader backTo="/adicionais/contratos" title="Importar Ponto" description="Exporte do Flit o relatório “CORH - Adicionais e Ocorrências” (PDF) e importe aqui: o mesmo arquivo preenche o calendário dos adicionais e lança as ocorrências de faltas e atestados" />
+    <div className="space-y-6">
 
       <ModuleCard title="Upload do PDF">
         <div className="space-y-4">
@@ -1042,6 +1044,6 @@ export function ImportarPontoPage() {
           </div>
         </>
       )}
-    </AdicionaisShell>
+    </div>
   )
 }

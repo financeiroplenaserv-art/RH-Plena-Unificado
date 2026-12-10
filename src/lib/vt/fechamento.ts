@@ -108,7 +108,15 @@ export function postoDeReferencia(detalhe: VtCargaDetalhe[]): VtCargaDetalhe | n
  * Dia sem linha ou com texto não reconhecido = não conferido (nunca desconta
  * sem evidência — aparece na tela para o RH decidir).
  */
-export function conciliarCarga(detalhe: VtCargaDetalhe[], espelho: DiasEspelho): ResultadoFechamento {
+export function conciliarCarga(
+  detalhe: VtCargaDetalhe[],
+  espelho: DiasEspelho,
+  /** Só muda o texto da evidência: 'espelho' (PDF, padrão) ou 'flit' (ponto_flit_dias). */
+  fonte: 'espelho' | 'flit' = 'espelho'
+): ResultadoFechamento {
+  const semLinha = fonte === 'flit' ? 'sem registro no ponto do Flit' : 'sem linha no espelho'
+  const naoReconhecido =
+    fonte === 'flit' ? 'tipo do Flit sem evidência (ex.: dia trabalhado sem batida, abono)' : 'texto não reconhecido no espelho'
   const detalhePostos: FechamentoPosto[] = []
   const diasDetalhe: ResultadoDiaFechamento[] = []
   let trabalhados = 0
@@ -136,7 +144,7 @@ export function conciliarCarga(detalhe: VtCargaDetalhe[], espelho: DiasEspelho):
       }
       if (!dia) {
         naoConferidos++
-        diasDetalhe.push({ ...base, resultado: 'nao_conferido', evidencia: 'sem linha no espelho' })
+        diasDetalhe.push({ ...base, resultado: 'nao_conferido', evidencia: semLinha })
         continue
       }
       if (dia.classificacao === 'trabalhado') {
@@ -149,7 +157,7 @@ export function conciliarCarga(detalhe: VtCargaDetalhe[], espelho: DiasEspelho):
       const prova = dia.classificacao !== 'outro' || dia.categoria !== null
       if (!prova) {
         naoConferidos++
-        diasDetalhe.push({ ...base, resultado: 'nao_conferido', evidencia: 'texto não reconhecido no espelho' })
+        diasDetalhe.push({ ...base, resultado: 'nao_conferido', evidencia: naoReconhecido })
         continue
       }
       descontados++

@@ -41,29 +41,31 @@ export function InstrucoesCarga() {
   )
 }
 
-/** Aba Fechamento: espelho de ponto do Flit ("CORH - Adicionais e Ocorrências", PDF). */
+/** Aba Fechamento: ponto do Flit (integração diária); espelho PDF como reserva. */
 export function InstrucoesFechamento() {
   return (
-    <CaixaInstrucoes titulo="Quais arquivos são usados no Fechamento">
+    <CaixaInstrucoes titulo="De onde vem o ponto do Fechamento">
       <p>
-        <strong className="text-foreground">Arquivo:</strong> espelho de ponto do Flit, relatório{' '}
-        <strong className="text-foreground">"CORH - Adicionais e Ocorrências"</strong>, em{' '}
-        <strong className="text-foreground">PDF</strong>. Ele não é anexado aqui: envie em{' '}
-        <strong className="text-foreground">Adicionais → Importar Ponto</strong> e ele aparece nesta tela.
+        <strong className="text-foreground">Fonte principal: o ponto do Flit.</strong> Ele chega sozinho todo dia de
+        madrugada (até o dia anterior) pela integração em{' '}
+        <strong className="text-foreground">Adicionais → Ponto do Flit</strong>. Não é preciso anexar nada: quando o
+        Flit cobre o mês inteiro, a tela já vem com a fonte "Ponto do Flit" marcada.
       </p>
       <p>
-        <strong className="text-foreground">Quais períodos:</strong> o ponto fecha do dia 20 ao dia 19, então um mês
-        precisa de <strong className="text-foreground">dois períodos</strong>: o que vai do dia 20 do mês anterior ao dia
-        19 do mês, e o que vai do dia 20 do mês ao dia 19 do mês seguinte.
+        <strong className="text-foreground">Cobertura:</strong> a tela mostra até que dia o Flit tem dado. Dia sem
+        registro, dia trabalhado sem batida, abono ou tipo desconhecido ficam como "não conferidos" e{' '}
+        <strong className="text-foreground">nunca são descontados nem creditados</strong>.
       </p>
       <p>
-        Cada período pode vir em <strong className="text-foreground">vários arquivos</strong> (ex.: 20/09 a 07/10, 07 a
-        13/10 e 12 a 19/10). Marque todos: o sistema junta os dias. Se o mesmo dia aparecer em dois arquivos, vale o
-        arquivo enviado mais recentemente.
+        <strong className="text-foreground">Reserva: espelhos PDF.</strong> Se o Flit ainda não cobrir o mês (ex.:
+        meses de antes da integração), escolha "Espelhos PDF". O espelho é o relatório{' '}
+        <strong className="text-foreground">"CORH - Adicionais e Ocorrências"</strong> do Flit, enviado na importação
+        manual por PDF (Adicionais → Ponto do Flit). Um mês precisa de dois períodos de ponto (20 a 19), cada um pode
+        vir em vários arquivos; no dia repetido vale o arquivo enviado mais recentemente.
       </p>
       <p>
-        <strong className="text-foreground">Quando fazer:</strong> depois que o ponto do segundo período fechar (após o
-        dia 19 do mês seguinte). Antes disso, os dias que faltam ficam como "não conferidos" e nunca são descontados.
+        <strong className="text-foreground">Quando fazer:</strong> depois do fim do mês da carga. Antes disso, os dias
+        que faltam ficam como "não conferidos".
       </p>
     </CaixaInstrucoes>
   )

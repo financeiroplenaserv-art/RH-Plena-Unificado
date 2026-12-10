@@ -23,7 +23,7 @@ vi.mock('@/hooks/useVtFechamento', async (importOriginal) => {
     useVtFechamento: () => ({
       competencias: [], previas, loading: false, processando: false,
       listarCompetencias: vi.fn().mockResolvedValue(undefined),
-      carregarCargas: vi.fn(), espelhosDoMes: vi.fn(), processar: vi.fn(), gravar: vi.fn(),
+      carregarCargas: vi.fn(), espelhosDoMes: vi.fn(), processar: vi.fn(), pontoFlitDoMes: vi.fn(), processarFlit: vi.fn(), gravar: vi.fn(),
     }),
   }
 })
