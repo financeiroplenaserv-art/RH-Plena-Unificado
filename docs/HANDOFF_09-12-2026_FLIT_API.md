@@ -511,3 +511,10 @@ Princípio: **muda só a fonte dos dados.** Valem as mesmas regras, prévia e tr
 - Autorizado pela gestora; aplicadas pelo script de arquivo (UTF-8).
 - Verificação (`verificacao_aplicacao.json`): 3 tabelas com RLS; policies de SELECT dias = `pode_ler_ponto_flit_dias()`, fila = `pode_decidir_fila_flit()`, log = `is_editor()`; 3 policies restritivas da chave; modo `sombra`; 0 grants e 0 EXECUTE para anon; 0 TRUNCATE/REFERENCES/TRIGGER para authenticated; 0 U+FFFD; reset inclui inspetoria/ocorrencia.criar; tabelas vazias; calendário (25.252) e permissões (1.059) intactos.
 - **Próximo:** `FLIT_CRON_KEY` → deploy da `sync-flit` → 1ª execução em SOMBRA (passos 3 a 5 do `APLICAR_SYNC_FLIT.md`).
+
+### 10/12/2026 (manhã): chave, deploy e 1ª execução em SOMBRA — PAUSADO pela gestora
+- Cópia da lógica pura conferida (`node scripts/sincronizar-sync-flit.mjs` sem diferença; `jornadasFlit.test.ts` 59/59).
+- Secret `FLIT_CRON_KEY` criada (48 hex, nunca exibida). Cópia local em `%TEMP%\flit-cron-key.txt` (fora do repositório; necessária para montar o cron — se sumir, gerar outra com `definir-secret.ps1`).
+- Edge Function `sync-flit` **v1 publicada**, ACTIVE, `verify_jwt: false`. Chamada sem a chave → 401 (guarda ok).
+- **1ª execução em modo sombra rodou com sucesso em 48 s** (resposta HTTP ok). O calendário NÃO foi alterado (modo sombra). **O resultado ainda NÃO foi analisado nem mostrado à gestora**: está na última linha de `ponto_flit_sync_log` (e na resposta salva em `%TEMP%\flit-sombra-1.json`).
+- **RETOMAR AQUI:** (1) ler a última linha de `ponto_flit_sync_log` (ok, registros lidos, casados, CPFs sem cadastro, `mudariam` por tipo, mantidos por substituto, sem vínculo, revisão, fila nova) e apresentar à gestora; (2) comparar alguns casos com o PDF; (3) com o OK dela, agendar o cron (passo 6 do `APLICAR_SYNC_FLIT.md`); (4) alguns dias em sombra; (5) ligar o modo gravar; (6) merge na main e deploy do frontend (checklist AGENTS.md §10). Nada do frontend novo está no ar.
