@@ -504,3 +504,10 @@ Princípio: **muda só a fonte dos dados.** Valem as mesmas regras, prévia e tr
    - Testes: `scripts/flit/testes/187_testes.sql` e `testar-187-transacao.ps1`.
 - **Ensaios em transação desfeita: 186 OK e 187 OK.** Conferido depois: 0 tabelas `ponto_flit*` e `reset_permissoes_perfil` sem alteração. tsc OK, `permissoes.test.ts` 51/51.
 - **Próximo:** backup → autorização da gestora → aplicar 186 e 187 → seguir `docs/APLICAR_SYNC_FLIT.md`: `FLIT_CRON_KEY`, deploy da `sync-flit`, 1ª execução em SOMBRA.
+
+### 10/12/2026: 186 e 187 APLICADAS
+- Versão salva no git antes (commit `a6119fa`, branch `flit-integracao` enviada ao GitHub).
+- Backup em `dados-locais/backup_flit_186_187_2026-12-10/`: contagens, definição de `reset_permissoes_perfil` e `permissoes_perfil` inteira. A função em produção foi conferida idêntica à usada para montar a 187.
+- Autorizado pela gestora; aplicadas pelo script de arquivo (UTF-8).
+- Verificação (`verificacao_aplicacao.json`): 3 tabelas com RLS; policies de SELECT dias = `pode_ler_ponto_flit_dias()`, fila = `pode_decidir_fila_flit()`, log = `is_editor()`; 3 policies restritivas da chave; modo `sombra`; 0 grants e 0 EXECUTE para anon; 0 TRUNCATE/REFERENCES/TRIGGER para authenticated; 0 U+FFFD; reset inclui inspetoria/ocorrencia.criar; tabelas vazias; calendário (25.252) e permissões (1.059) intactos.
+- **Próximo:** `FLIT_CRON_KEY` → deploy da `sync-flit` → 1ª execução em SOMBRA (passos 3 a 5 do `APLICAR_SYNC_FLIT.md`).
