@@ -517,4 +517,39 @@ Princípio: **muda só a fonte dos dados.** Valem as mesmas regras, prévia e tr
 - Secret `FLIT_CRON_KEY` criada (48 hex, nunca exibida). Cópia local em `%TEMP%\flit-cron-key.txt` (fora do repositório; necessária para montar o cron — se sumir, gerar outra com `definir-secret.ps1`).
 - Edge Function `sync-flit` **v1 publicada**, ACTIVE, `verify_jwt: false`. Chamada sem a chave → 401 (guarda ok).
 - **1ª execução em modo sombra rodou com sucesso em 48 s** (resposta HTTP ok). O calendário NÃO foi alterado (modo sombra). **O resultado ainda NÃO foi analisado nem mostrado à gestora**: está na última linha de `ponto_flit_sync_log` (e na resposta salva em `%TEMP%\flit-sombra-1.json`).
-- **RETOMAR AQUI:** (1) ler a última linha de `ponto_flit_sync_log` (ok, registros lidos, casados, CPFs sem cadastro, `mudariam` por tipo, mantidos por substituto, sem vínculo, revisão, fila nova) e apresentar à gestora; (2) comparar alguns casos com o PDF; (3) com o OK dela, agendar o cron (passo 6 do `APLICAR_SYNC_FLIT.md`); (4) alguns dias em sombra; (5) ligar o modo gravar; (6) merge na main e deploy do frontend (checklist AGENTS.md §10). Nada do frontend novo está no ar.
+- (Retomada original, já feita a parte 1 em 11/12 — ver a seção abaixo.) (1) ler a última linha de `ponto_flit_sync_log` (ok, registros lidos, casados, CPFs sem cadastro, `mudariam` por tipo, mantidos por substituto, sem vínculo, revisão, fila nova) e apresentar à gestora; (2) comparar alguns casos com o PDF; (3) com o OK dela, agendar o cron (passo 6 do `APLICAR_SYNC_FLIT.md`); (4) alguns dias em sombra; (5) ligar o modo gravar; (6) merge na main e deploy do frontend (checklist AGENTS.md §10). Nada do frontend novo está no ar.
+
+### 11/12/2026: análise da 1ª execução em sombra — NADA gravado, NADA publicado
+Só consultas SELECT (Management API, `scripts/lib/executar-sql-arquivo.ps1`). Nenhuma alteração no banco, na function ou no frontend. Arquivos da análise (temporários): `%TEMP%\claude\s\429074578109\scratchpad\` (`dif.sql`, `dif.json`) e `%TEMP%\flit-sombra-1.json`.
+
+**1. O que o log diz (única linha de `ponto_flit_sync_log`, 10/12 10h40 BRT, origem cron, modo sombra, ok):** janela 20/11 a 09/12; 6.558 registros, 333 colaboradores casados por CPF, 1 CPF sem cadastro, 6.538 linhas em `ponto_flit_dias`; **761 "mudariam"** (760 novos = dia vazio no calendário: →trabalhou 380, →folga 288, →férias 71, →falta 17, →afastado 4; 1 alterado afastado→folga); 2.705 iguais; 149 mantidos por substituto; 3.823 dias sem vínculo (197 pessoas sem vínculo de adicionais — normal); 0 em revisão; fila: 62 itens novos. **O log guarda só contagens, não a lista dia a dia** — a lista foi reconstruída cruzando `ponto_flit_dias` × vínculos × calendário com a mesma regra de `reconciliarCalendarioFlit`.
+
+**2. Por que hoje são 47 e não 761:** às 11h02 BRT de 10/12 (21 min depois do sync) alguém importou o PDF de 06–09/12 e 716 linhas do calendário foram gravadas. Os 761 eram, quase todos, esses dias ainda não importados. **Depois do PDF, Flit e PDF batem em ~714 dos 761 dias** — validação forte da tradução.
+
+**3. Os 47 que mudariam hoje:**
+- **Aluizio Andre Rocha Chagas** (Exclusive, 2 vínculos — Intra N e Noturno): 20/11–05/12 trabalhou/folga alternados (16 dias × 2 = 32). Vínculos criados em 07/12, depois dos PDFs desses dias → buraco que só o Flit preenche (ganho real).
+- **Alessandra Carvalho Fernandes** (Feriado Enseada — colab flex): 27/11–04/12, 7 faltas + 1 folga. **DEMITIDA em 26/11** (status Inativo) — ver item 5.
+- **Alexandre de Lima Goncalves** (Insalub. Enseada): 06/12 folga, 07–09/12 falta. **DEMITIDO em 01/12** — ver item 5.
+- **Vanderley Coutinho da Costa**, 07/12: calendário trabalhou × Flit Falta (sem batida, editado no Flit).
+- **Walace Alves de Oliveira**, 07/12: calendário folga × Flit Falta (sem batida, editado no Flit).
+- **José Orlando Targino da Silva**, 03/12: calendário afastado × Flit folga (Atestado em dia de jornada prevista Folga → regra = folga).
+- Avisos de substituto (o sync não mexe, só avisa): Paulo Henrique Lima de Souza 27/11 (CORH falta × Flit folga); Cristiane Conceição Cardoso 28/11 (CORH falta × Flit afastado; substituto sem adicional); Erick Lemos Santos 05/12 (CORH afastado × Flit folga).
+- Fila (62 pendentes): 43 Falta Injustificada (95 dias), 17 Falta Justificada/atestado (38 dias), 2 Licença Médica até 15 dias (28 dias).
+
+**4. Esclarecimento da gestora — faltas do robô do Flit:** o Flit marca falta quando o colaborador não bate na hora; depois o mesário corrige (atestado → atestado; "esqueci de bater" → trabalhado). **O mesário tem até o dia 19 (fechamento da folha). A palavra final é sempre do Flit.** Como o sistema já trata:
+- Calendário: cada execução relê o período 20→19 aberto + o anterior até o dia 25 → a correção entra sozinha (Flit vence), exceto dia com substituto (só avisa) e correção depois do dia 25.
+- Fila: pendente que o Flit corrige vira **obsoleta** sozinha (falta→atestado: obsoleta + item novo). **Risco:** falta CONFIRMADA cedo (ocorrência criada) e depois corrigida no Flit → o sync NÃO cancela a ocorrência, só avisa (`ocorrencia_confirmada_mudou`).
+
+**5. Problema encontrado — dias depois da demissão:** o Flit continua escalando o demitido; o sync casa o CPF mesmo com cadastro Inativo. Alessandra (dem. 26/11) e Alexandre (dem. 01/12) geraram **4 itens FALSOS de Falta Injustificada na fila, todos pendentes — NÃO confirmar** (Alessandra 27–28/11 e 30/11–04/12; Alexandre 02–05/12 e 07–09/12). E os vínculos de adicionais dos dois vão até 19/12 (deveriam terminar na demissão) → o sync gravaria essas faltas no calendário.
+- Gestora: "o vínculo tem que ser dado a outra pessoa" (Alexandre). Resposta dada: a troca segue o fluxo atual — Adicionais → Vínculos, vínculo da pessoa nova; a tela pergunta se encerra o do Alexandre no dia anterior (encerrar em 01/12). O sync preenche a pessoa nova pelo CPF dela; nunca cria vínculo.
+- **Encerrar o vínculo já resolve o Calendário** (o sync só grava em dia coberto por vínculo; o relatório ignora lançamento fora do vínculo para o titular). **O que o vínculo não resolve é a FILA** (é por pessoa, não depende de vínculo).
+- Proposta reduzida (NÃO feita, aguarda análise): (a) a fila ignora dias depois de `colaboradores.data_demissao`, com aviso; (b) no Calendário confiar no vínculo encerrado e o sync AVISAR quando um vínculo segue aberto depois da demissão. Exige mudar `jornadasFlit.ts`, sincronizar a cópia e republicar a `sync-flit`; depois limpar (descartar/obsoletar) os 4 itens falsos.
+
+**A DECIDIR com a gestora (amanhã):**
+1. **Fila e o prazo do dia 19:** (A) segurar a falta até o fechamento (só confirma depois do dia 19 — mais seguro, atrasa advertência) ou (B) liberar na hora com selo "o Flit ainda pode corrigir até 19/MM" (quem confirma cedo assume o risco; o sync avisa se mudar).
+2. **Demissão:** aprovar a proposta reduzida do item 5 (filtro de demissão só na fila + aviso de vínculo aberto depois da demissão).
+3. **Posto vago entre a demissão e a pessoa nova:** como lançam quem cobriu — substituto no vínculo de quem saiu, ou vínculo próprio para quem cobriu? Muda como o sync trata esses dias.
+4. **Conferir com o PDF/Flit:** Vanderley e Walace em 07/12 (falta editada sem batida — se estiver errada, corrigir NO FLIT); José Orlando 03/12 (atestado em dia de folga = folga ou afastado?).
+5. **Ação de cadastro (gestora/DP):** encerrar os vínculos de adicionais da Alessandra (26/11) e do Alexandre (01/12) e criar o vínculo de quem assumiu o posto; não confirmar os 4 itens falsos da fila.
+
+**Depois das decisões (ordem):** implementar o que for aprovado → testes → republicar `sync-flit` → nova execução em sombra e comparar → agendar o cron (passo 6 do `APLICAR_SYNC_FLIT.md`) → alguns dias em sombra → ligar modo gravar → merge na main + deploy do frontend (checklist AGENTS.md §10). Nada do frontend novo está no ar.
