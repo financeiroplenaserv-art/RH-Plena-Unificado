@@ -26,6 +26,11 @@
 // faixa/página com erro; mais de 100 páginas numa faixa; volume por dia abaixo
 // de 70% da última execução bem-sucedida. Tipo desconhecido não bloqueia: vai
 // para revisão.
+//
+// Demitidos (colaboradores.data_demissao, decisão da gestora 12/12/2026): dia
+// DEPOIS da demissão com Folga no Flit grava 'folga'; os demais não gravam no
+// calendário (ficam livres para o substituto) e viram UM aviso por pessoa; a
+// fila ignora esses dias e as pendentes neles viram obsoletas.
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.108.2'
 
@@ -252,6 +257,7 @@ export type TipoAvisoFlit =
   | 'revisao'
   | 'cpf_ambiguo'
   | 'registro_duplicado'
+  | 'demitido_sem_substituto'
 
 export interface AvisoFlit {
   tipo: TipoAvisoFlit
@@ -263,6 +269,8 @@ export interface AvisoFlit {
   de?: string | null
   para?: string | null
   item_fila_id?: string
+  /** demitido_sem_substituto: quantos dias de trabalho ficaram sem lançamento */
+  dias?: number
 }
 
 // ===================== Normalização e mapeamento =====================
@@ -305,8 +313,10 @@ export function mapearStatusFlit(
 ): { status: StatusCalendarioFlit | null; motivoRevisao: string | null } {
   const r = normalizarTipoFlit(realizado)
   if (!r) return { status: null, motivoRevisao: 'Dia sem tipo de ocorrência no Flit' }
-  // Atestado em dia de FOLGA prevista = folga (igual ao PDF; decisão da gestora)
-  if (r === 'atestado' && normalizarTipoFlit(previsto) === 'folga') return { status: 'folga', motivoRevisao: null }
+  // Atestado conta SEMPRE como atestado (afastado), mesmo com jornada prevista
+  // Folga — decisão da gestora de 12/12/2026 (substitui a regra "folga" de 09/12).
+  // O previsto fica na assinatura (chamadores existentes), mas não muda o status.
+  void previsto
   const status = MAPA_TIPO_FLIT[r]
   if (status) return { status, motivoRevisao: null }
   return {
@@ -320,16 +330,18 @@ export function mapearStatusFlit(
  * (classificarRealizado): Falta → falta; Atestado → atestado; Folga, Feriado
  * e Férias → não trabalhado (podem ficar entre dias de atestado); dia
  * trabalhado → trabalhado; Falta BH, Suspensão, Afastado e o resto → outro
- * (não geram ocorrência e quebram o atestado). Atestado em folga prevista
- * vira não trabalhado, coerente com o status gravado no calendário.
+ * (não geram ocorrência e quebram o atestado). Atestado conta SEMPRE como
+ * atestado, mesmo com jornada prevista Folga (decisão da gestora, 12/12/2026),
+ * coerente com o status 'afastado' gravado no calendário.
  */
 export function classificacaoOcorrenciaFlit(
   realizado: string | null | undefined,
   previsto: string | null | undefined
 ): ClassificacaoDia {
   const r = normalizarTipoFlit(realizado)
+  void previsto // não muda a classificação (atestado em folga prevista = atestado)
   if (r === 'falta') return 'falta'
-  if (r === 'atestado') return normalizarTipoFlit(previsto) === 'folga' ? 'nao_trabalhado' : 'atestado'
+  if (r === 'atestado') return 'atestado'
   if (r === 'folga' || r === 'feriado' || r === 'ferias') return 'nao_trabalhado'
   if (r === 'dia trabalhado') return 'trabalhado'
   return 'outro'
@@ -505,6 +517,44 @@ export interface ColaboradorCpfFlit {
   id: string
   cpf: string | null
   status?: string | null
+  data_demissao?: string | null
+}
+
+// ===================== Demitidos (decisão da gestora, 12/12/2026) =====================
+// O Flit continua escalando o demitido e lança Falta nos dias seguintes à
+// demissão. Para os dias DEPOIS de colaboradores.data_demissao (o próprio dia
+// da demissão conta como antes):
+// - o Flit diz Folga ou Feriado (realizado Folga/Feriado ou previsto Folga)
+//   → grava 'folga' (Falta BH NÃO: segue como dia de trabalho);
+// - demais dias → NÃO grava nada no calendário (o dia fica livre para o
+//   substituto na mesma linha do vínculo) e gera UM aviso por pessoa;
+// - a fila de faltas/atestados ignora esses dias (pendentes viram obsoletos).
+
+/** colaborador_id → data de demissão (AAAA-MM-DD); só quem tem data válida. */
+export function indexarDemissoesFlit(lista: { id: string; data_demissao?: string | null }[]): Map<string, string> {
+  const mapa = new Map<string, string>()
+  for (const c of lista) {
+    const data = (c.data_demissao || '').slice(0, 10)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(data)) mapa.set(c.id, data)
+  }
+  return mapa
+}
+
+/** Dia DEPOIS da data de demissão do colaborador (o dia da demissão não conta). */
+export function diaAposDemissao(colaboradorId: string, data: string, demissoes?: Map<string, string>): boolean {
+  const demissao = demissoes?.get(colaboradorId)
+  return !!demissao && data > demissao
+}
+
+/** Para o demitido, o Flit diz Folga: tipo realizado Folga ou Feriado, ou jornada prevista Folga. */
+export function diaDeFolgaDoDemitido(realizado: string | null | undefined, previsto: string | null | undefined): boolean {
+  const r = normalizarTipoFlit(realizado)
+  return r === 'folga' || r === 'feriado' || normalizarTipoFlit(previsto) === 'folga'
+}
+
+/** "2026-11-26" → "26/11" */
+function diaMesISO(iso: string): string {
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
 }
 
 export function indexarColaboradoresPorCpf(lista: ColaboradorCpfFlit[]): Map<string, ColaboradorCpfFlit[]> {
@@ -669,6 +719,7 @@ export interface ResultadoReconciliacaoCalendario {
   semVinculo: number // pessoa-dia casados sem vínculo cobrindo a data (não grava)
   emRevisao: number // pessoa-dia com tipo não gravável
   semRegistroNoFlit: number // linhas do calendário sem dado do Flit (mantidas, nunca apagadas)
+  posDemissaoNaoGravados: number // pessoa-dia de trabalho depois da demissão (não grava)
   diferencasPorTipo: Record<string, number> // "folga→falta", "(vazio)→trabalhou"
   avisos: AvisoFlit[]
 }
@@ -690,15 +741,19 @@ export function statusEquivalente(gravado: string, flit: StatusCalendarioFlit): 
  * - tipo não gravável → não toca a linha; conta para revisão;
  * - linhas do calendário que o Flit não trouxe (dentro da janela) → mantidas
  *   e contadas (decisão conservadora: a sincronização nunca apaga dia);
- * - dias fora das janelas (inclusive depois de ontem) → nunca são tocados.
+ * - dias fora das janelas (inclusive depois de ontem) → nunca são tocados;
+ * - demitido, dia DEPOIS da demissão: Folga → grava 'folga'; o resto não é
+ *   gravado e vira UM aviso por pessoa (dias sem substituto lançado).
+ *   Feriado conta como Folga; Falta BH, não.
  */
 export function reconciliarCalendarioFlit(params: {
   dias: DiaFlitResolvido[]
   vinculos: VinculoFlit[]
   calendario: LinhaCalendarioFlit[]
   intervalos: { inicio: string; fim: string }[]
+  demissoes?: Map<string, string>
 }): ResultadoReconciliacaoCalendario {
-  const { dias, vinculos, calendario, intervalos } = params
+  const { dias, vinculos, calendario, intervalos, demissoes } = params
   const vinculosPorColab = new Map<string, VinculoFlit[]>()
   for (const v of vinculos) {
     if (!vinculosPorColab.has(v.colaborador_id)) vinculosPorColab.set(v.colaborador_id, [])
@@ -716,6 +771,7 @@ export function reconciliarCalendarioFlit(params: {
     semVinculo: 0,
     emRevisao: 0,
     semRegistroNoFlit: 0,
+    posDemissaoNaoGravados: 0,
     diferencasPorTipo: {},
     avisos: [],
   }
@@ -723,6 +779,8 @@ export function reconciliarCalendarioFlit(params: {
     const chave = `${de ?? '(vazio)'}→${para}`
     r.diferencasPorTipo[chave] = (r.diferencasPorTipo[chave] ?? 0) + 1
   }
+  // demitido → datas de trabalho depois da demissão ainda sem substituto
+  const semSubstitutoDoDemitido = new Map<string, Set<string>>()
 
   const comFlit = new Set<string>()
   for (const d of dias) {
@@ -735,7 +793,25 @@ export function reconciliarCalendarioFlit(params: {
       r.semVinculo++
       continue
     }
-    if (d.status === null) {
+    let status = d.status
+    if (diaAposDemissao(d.colaboradorId, d.data, demissoes)) {
+      if (diaDeFolgaDoDemitido(d.tipoRealizado, d.tipoPrevisto)) {
+        status = 'folga'
+      } else {
+        // Dia em que trabalharia: não grava (fica livre para o substituto).
+        r.posDemissaoNaoGravados++
+        const temSubstituto = doDia.some((v) => {
+          const l = linhas.get(`${v.id}|${d.data}`)
+          return !!l && linhaTemSubstituto(l)
+        })
+        if (!temSubstituto) {
+          if (!semSubstitutoDoDemitido.has(d.colaboradorId)) semSubstitutoDoDemitido.set(d.colaboradorId, new Set())
+          semSubstitutoDoDemitido.get(d.colaboradorId)!.add(d.data)
+        }
+        continue
+      }
+    }
+    if (status === null) {
       r.emRevisao++
       r.avisos.push({
         tipo: 'revisao',
@@ -752,27 +828,27 @@ export function reconciliarCalendarioFlit(params: {
       const atual = linhas.get(`${v.id}|${d.data}`)
       if (atual && linhaTemSubstituto(atual)) {
         r.mantidosSubstituto++
-        if (!statusEquivalente(atual.status, d.status)) {
+        if (!statusEquivalente(atual.status, status)) {
           r.avisos.push({
             tipo: 'substituto_mudou',
             colaborador_id: d.colaboradorId,
             vinculo_id: v.id,
             data: d.data,
             de: atual.status,
-            para: d.status,
-            mensagem: `O Flit mudou um dia que já tem substituto (CORH: ${atual.status}; Flit: ${d.status}). O substituto foi mantido — confira o calendário.`,
+            para: status,
+            mensagem: `O Flit mudou um dia que já tem substituto (CORH: ${atual.status}; Flit: ${status}). O substituto foi mantido — confira o calendário.`,
           })
         }
         continue
       }
-      if (atual && atual.status === d.status) {
+      if (atual && atual.status === status) {
         r.iguais++
         continue
       }
       if (atual) r.alterados++
       else r.novos++
-      somarDiferenca(atual?.status ?? null, d.status)
-      r.upserts.push({ vinculo_id: v.id, data: d.data, status: d.status })
+      somarDiferenca(atual?.status ?? null, status)
+      r.upserts.push({ vinculo_id: v.id, data: d.data, status: status })
     }
   }
 
@@ -782,6 +858,26 @@ export function reconciliarCalendarioFlit(params: {
     if (!colab || comFlit.has(`${colab}|${l.data}`)) continue
     if (!linhaTemSubstituto(l)) r.semRegistroNoFlit++
   }
+
+  // UM aviso por demitido, no topo (é o que pede ação da Mesa)
+  const avisosDemitidos: AvisoFlit[] = []
+  for (const [colaboradorId, datas] of semSubstitutoDoDemitido) {
+    const ordenadas = [...datas].sort()
+    const demissao = demissoes!.get(colaboradorId)!
+    const n = ordenadas.length
+    avisosDemitidos.push({
+      tipo: 'demitido_sem_substituto',
+      colaborador_id: colaboradorId,
+      data: ordenadas[0],
+      de: demissao,
+      para: null,
+      dias: n,
+      mensagem:
+        `demitido(a) em ${diaMesISO(demissao)} — ${n} ${n === 1 ? 'dia' : 'dias'} de trabalho sem lançamento ` +
+        `a partir de ${diaMesISO(ordenadas[0])}: lance o substituto`,
+    })
+  }
+  r.avisos.unshift(...avisosDemitidos)
   return r
 }
 
@@ -817,10 +913,14 @@ export function chaveItemFila(colaboradorId: string, tipo: string, inicio: strin
 
 const naturezaDoTipo = (tipo: string): 'falta' | 'atestado' => (tipo === TIPO_OCORRENCIA_FALTA ? 'falta' : 'atestado')
 
-/** Agrupa os dias de cada colaborador com a MESMA regra do PDF (agruparFaltasAtestados). */
-export function montarFilaFlit(dias: DiaFlitResolvido[]): ItemFilaPlanejado[] {
+/**
+ * Agrupa os dias de cada colaborador com a MESMA regra do PDF
+ * (agruparFaltasAtestados). Dias DEPOIS da demissão são ignorados.
+ */
+export function montarFilaFlit(dias: DiaFlitResolvido[], demissoes?: Map<string, string>): ItemFilaPlanejado[] {
   const porColab = new Map<string, DiaAgrupavel[]>()
   for (const d of dias) {
+    if (diaAposDemissao(d.colaboradorId, d.data, demissoes)) continue
     if (!porColab.has(d.colaboradorId)) porColab.set(d.colaboradorId, [])
     porColab.get(d.colaboradorId)!.push({
       data: d.data,
@@ -855,11 +955,15 @@ export function montarFilaFlit(dias: DiaFlitResolvido[]): ItemFilaPlanejado[] {
  * Grupos podem começar antes da janela buscada (ficariam cortados): item que
  * começa no 1º dia da janela e continua um item gravado que já vinha de antes
  * não é criado, e itens que começam antes da janela nunca ficam obsoletos.
+ * Demitido: pendente que começa DEPOIS da demissão vira obsoleto (mesmo fora
+ * da janela) e confirmada nesses dias não gera aviso (não foi o Flit que mudou;
+ * confirmadas nunca são mexidas).
  */
 export function reconciliarFilaFlit(
   planejados: ItemFilaPlanejado[],
   atuais: ItemFilaAtual[],
-  intervalos: { inicio: string; fim: string }[]
+  intervalos: { inicio: string; fim: string }[],
+  demissoes?: Map<string, string>
 ): { inserir: ItemFilaPlanejado[]; reativar: string[]; obsoletar: string[]; avisos: AvisoFlit[] } {
   const inicioBusca = intervalos.reduce((m, i) => (i.inicio < m ? i.inicio : m), intervalos[0]?.inicio ?? '9999-12-31')
   const fimBusca = intervalos.reduce((m, i) => (i.fim > m ? i.fim : m), intervalos[0]?.fim ?? '0000-01-01')
@@ -892,6 +996,10 @@ export function reconciliarFilaFlit(
 
   for (const a of atuais) {
     if (planejadosChave.has(a.chave)) continue
+    if (diaAposDemissao(a.colaborador_id, a.data_inicio, demissoes)) {
+      if (a.status === 'pendente') obsoletar.push(a.id)
+      continue
+    }
     if (a.data_inicio < inicioBusca || a.data_fim > fimBusca) continue
     if (a.status === 'pendente') obsoletar.push(a.id)
     else if (a.status === 'confirmada') {
@@ -1122,10 +1230,12 @@ Deno.serve(async (req: Request) => {
 
     // 4) Casamento por CPF (só em memória)
     const colaboradores = await lerTudo<ColaboradorCpfFlit>(
-      (de, ate) => supabase.from('colaboradores').select('id, cpf, status').order('id').range(de, ate),
+      (de, ate) => supabase.from('colaboradores').select('id, cpf, status, data_demissao').order('id').range(de, ate),
       'colaboradores'
     )
     const resolucao = resolverDiasFlit(diasFlit, indexarColaboradoresPorCpf(colaboradores))
+    // Demitidos: dias DEPOIS da demissão (decisão da gestora, 12/12/2026)
+    const demissoes = indexarDemissoesFlit(colaboradores)
 
     // 5) Leituras de apoio (antes de gravar)
     const pontoAtual = await lerTudo<LinhaPontoFlit>(
@@ -1155,8 +1265,8 @@ Deno.serve(async (req: Request) => {
     // 6) Planejamento (puro)
     const agora = new Date().toISOString()
     const ponto = planejarPontoFlitDias(resolucao.resolvidos, pontoAtual, agora)
-    const fila = reconciliarFilaFlit(montarFilaFlit(resolucao.resolvidos), filaAtual, intervalos)
-    const cal = reconciliarCalendarioFlit({ dias: resolucao.resolvidos, vinculos, calendario, intervalos })
+    const fila = reconciliarFilaFlit(montarFilaFlit(resolucao.resolvidos, demissoes), filaAtual, intervalos, demissoes)
+    const cal = reconciliarCalendarioFlit({ dias: resolucao.resolvidos, vinculos, calendario, intervalos, demissoes })
 
     // 7) Gravação
     const diasPontoGravados = await gravarEmLotes(
@@ -1215,6 +1325,7 @@ Deno.serve(async (req: Request) => {
         tipos_mudados_no_flit: ponto.mudancasTipo.length,
         registros_duplicados_conflitantes: conflitos.length,
         fila_reativados: fila.reativar.length,
+        pos_demissao_nao_gravados: cal.posDemissaoNaoGravados,
         intervalos,
         total_avisos: avisos.length,
       },

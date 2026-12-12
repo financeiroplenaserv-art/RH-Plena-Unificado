@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest'
-import { confirmarItensEmLote, payloadOcorrenciaDaFila, planejarOcorrenciaDaFila, podeDecidirFilaFlit, textoResumoLote } from './filaFlit'
+import {
+  confirmadaMudouNoFlit,
+  confirmarItensEmLote,
+  idsConfirmadasQueMudaram,
+  payloadOcorrenciaDaFila,
+  planejarOcorrenciaDaFila,
+  podeDecidirFilaFlit,
+  textoResumoLote,
+} from './filaFlit'
 import type { PontoFlitFilaItem } from '@/types/pontoFlit'
 
 const item = (p: Partial<PontoFlitFilaItem>): PontoFlitFilaItem => ({
@@ -79,5 +87,40 @@ describe('confirmarItensEmLote', () => {
     const r = await confirmarItensEmLote([], async () => 'criada')
     expect(r).toEqual({ confirmados: 0, criadas: 0, vinculadas: 0, erros: [] })
     expect(textoResumoLote(r)).not.toContain('erro')
+  })
+})
+
+describe('confirmada que o Flit mudou depois da confirmação', () => {
+  const decidido = '2026-12-05T12:00:00.000Z'
+  const conf = (p: Partial<PontoFlitFilaItem> = {}) => item({ status: 'confirmada', decidido_em: decidido, ocorrencia_id: 'oc', ...p })
+  const linha = (data: string, tipo: string, mudou_em: string | null, previsto = 'Dia trabalhado') => ({
+    colaborador_id: 'c1', data, tipo_realizado: tipo, tipo_previsto: previsto, mudou_em,
+  })
+
+  it('falta confirmada que virou atestado depois da confirmação → destaque', () => {
+    expect(confirmadaMudouNoFlit(conf(), [linha('2026-12-01', 'Atestado', '2026-12-06T08:00:00.000Z')])).toBe(true)
+  })
+  it('mudança ANTES da confirmação, ou que mantém a natureza, não destaca', () => {
+    expect(confirmadaMudouNoFlit(conf(), [linha('2026-12-01', 'Atestado', '2026-12-04T08:00:00.000Z')])).toBe(false)
+    expect(confirmadaMudouNoFlit(conf(), [linha('2026-12-01', 'Falta', '2026-12-06T08:00:00.000Z')])).toBe(false)
+  })
+  it('só itens confirmados, do mesmo colaborador e dentro do período', () => {
+    const l = linha('2026-12-01', 'Folga', '2026-12-06T08:00:00.000Z')
+    expect(confirmadaMudouNoFlit(item({ decidido_em: decidido }), [l])).toBe(false) // pendente
+    expect(confirmadaMudouNoFlit(conf({ colaborador_id: 'c2' }), [l])).toBe(false)
+    expect(confirmadaMudouNoFlit(conf(), [{ ...l, data: '2026-12-02' }])).toBe(false)
+  })
+  it('atestado: folga no meio é aceita; na borda não', () => {
+    const at = conf({ natureza: 'atestado', tipo: 'Falta Justificada (atestado)', data_inicio: '2026-12-01', data_fim: '2026-12-03', dias: 3 })
+    expect(confirmadaMudouNoFlit(at, [linha('2026-12-02', 'Folga', '2026-12-06T08:00:00.000Z')])).toBe(false)
+    expect(confirmadaMudouNoFlit(at, [linha('2026-12-03', 'Dia trabalhado', '2026-12-06T08:00:00.000Z')])).toBe(true)
+    expect(confirmadaMudouNoFlit(at, [linha('2026-12-01', 'Atestado', '2026-12-06T08:00:00.000Z', 'Folga')])).toBe(false)
+  })
+  it('idsConfirmadasQueMudaram devolve só os destacados', () => {
+    const ids = idsConfirmadasQueMudaram(
+      [conf({ id: 'a' }), conf({ id: 'b', data_inicio: '2026-12-02', data_fim: '2026-12-02' })],
+      [linha('2026-12-01', 'Folga', '2026-12-06T08:00:00.000Z')]
+    )
+    expect([...ids]).toEqual(['a'])
   })
 })

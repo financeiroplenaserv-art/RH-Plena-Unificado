@@ -8,6 +8,7 @@ import {
   type ColaboradorResumo,
   type OcorrenciaPlanejada,
 } from './importacaoPonto'
+import { classificacaoOcorrenciaFlit } from '@/lib/adicionais/jornadasFlit'
 import type { PontoFlitFilaItem, StatusItemFilaFlit } from '@/types/pontoFlit'
 
 /**
@@ -118,4 +119,59 @@ export function textoResumoLote(r: ResumoLoteFila): string {
   ]
   if (r.erros.length > 0) partes.push(`${r.erros.length} com erro`)
   return partes.join(' · ')
+}
+
+// ===================== Confirmada que mudou no Flit (decisão da gestora, 12/12/2026) =====================
+
+export const TEXTO_CONFIRMADA_MUDOU = 'O Flit mudou este dia depois da confirmação — revise a ocorrência'
+
+/** Colunas de `ponto_flit_dias` usadas para detectar a mudança. */
+export interface LinhaPontoMudanca {
+  colaborador_id: string
+  data: string
+  tipo_realizado: string | null
+  tipo_previsto: string | null
+  mudou_em: string | null
+}
+
+/**
+ * Item CONFIRMADO cujo dia o Flit mudou depois da confirmação: algum dia do
+ * período com `mudou_em` posterior a `decidido_em` cujo tipo ATUAL não
+ * sustenta mais a natureza do item. Falta: todo dia tem de seguir Falta.
+ * Atestado: o primeiro e o último dia têm de seguir Atestado; os do meio podem
+ * ser Atestado ou dia não trabalhado (folga/feriado/férias — a fusão do PDF).
+ * Nunca cancela nada: só destaca para revisão humana.
+ */
+export function confirmadaMudouNoFlit(
+  item: Pick<PontoFlitFilaItem, 'colaborador_id' | 'natureza' | 'data_inicio' | 'data_fim' | 'status' | 'decidido_em'>,
+  linhas: LinhaPontoMudanca[]
+): boolean {
+  if (item.status !== 'confirmada' || !item.decidido_em) return false
+  const decidido = Date.parse(item.decidido_em)
+  if (Number.isNaN(decidido)) return false
+  return linhas.some((l) => {
+    if (l.colaborador_id !== item.colaborador_id || l.data < item.data_inicio || l.data > item.data_fim) return false
+    if (!l.mudou_em || !(Date.parse(l.mudou_em) > decidido)) return false
+    const c = classificacaoOcorrenciaFlit(l.tipo_realizado, l.tipo_previsto)
+    if (item.natureza === 'falta') return c !== 'falta'
+    const borda = l.data === item.data_inicio || l.data === item.data_fim
+    return borda ? c !== 'atestado' : c !== 'atestado' && c !== 'nao_trabalhado'
+  })
+}
+
+/** Ids dos itens confirmados que o Flit mudou depois da confirmação. */
+export function idsConfirmadasQueMudaram(
+  itens: Pick<PontoFlitFilaItem, 'id' | 'colaborador_id' | 'natureza' | 'data_inicio' | 'data_fim' | 'status' | 'decidido_em'>[],
+  linhas: LinhaPontoMudanca[]
+): Set<string> {
+  const porColab = new Map<string, LinhaPontoMudanca[]>()
+  for (const l of linhas) {
+    if (!porColab.has(l.colaborador_id)) porColab.set(l.colaborador_id, [])
+    porColab.get(l.colaborador_id)!.push(l)
+  }
+  const ids = new Set<string>()
+  for (const i of itens) {
+    if (confirmadaMudouNoFlit(i, porColab.get(i.colaborador_id) ?? [])) ids.add(i.id)
+  }
+  return ids
 }

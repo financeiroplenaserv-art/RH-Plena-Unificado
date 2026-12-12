@@ -17,6 +17,11 @@ const colaboradores = [
 ]
 
 const chamadas = { inserts: [] as unknown[], rpcs: [] as unknown[] }
+// Variáveis trocadas pelos testes do destaque "o Flit mudou depois da confirmação"
+const mock = {
+  fila: fila as unknown[],
+  ponto: { data: [] as unknown[], error: null as unknown },
+}
 
 function builder(tabela: string) {
   const filtros: Record<string, unknown> = {}
@@ -24,7 +29,7 @@ function builder(tabela: string) {
   let payload: Record<string, unknown> | null = null
   const b: Record<string, unknown> = {}
   const encadeia = () => b
-  for (const m of ['select', 'order', 'range', 'limit', 'in']) b[m] = encadeia
+  for (const m of ['select', 'order', 'range', 'limit', 'in', 'not']) b[m] = encadeia
   b.eq = (col: string, v: unknown) => {
     filtros[col] = v
     return b
@@ -37,7 +42,8 @@ function builder(tabela: string) {
   }
   b.then = (resolve: (v: unknown) => unknown) => {
     let resposta: unknown = { data: [], error: null }
-    if (tabela === 'ponto_flit_fila') resposta = { data: fila, error: null }
+    if (tabela === 'ponto_flit_fila') resposta = { data: mock.fila, error: null }
+    if (tabela === 'ponto_flit_dias') resposta = mock.ponto
     if (tabela === 'colaboradores') resposta = { data: colaboradores, error: null }
     if (tabela === 'ocorrencias' && operacao === 'select') {
       resposta = { data: filtros.colaborador_id === 'cA' ? [{ id: 'ocA' }] : [], error: null }
@@ -70,6 +76,8 @@ describe('Faltas e atestados do Flit — Confirmar selecionados', () => {
   beforeEach(() => {
     chamadas.inserts = []
     chamadas.rpcs = []
+    mock.fila = fila
+    mock.ponto = { data: [], error: null }
   })
 
   it('financeiro confirma em lote: vincula, cria e registra o erro sem abortar', async () => {
@@ -94,5 +102,45 @@ describe('Faltas e atestados do Flit — Confirmar selecionados', () => {
       { nome: 'flit_confirmar_item_fila', args: { p_id: 'iA', p_ocorrencia_id: 'ocA' } },
       { nome: 'flit_confirmar_item_fila', args: { p_id: 'iB', p_ocorrencia_id: 'novo' } },
     ])
+  })
+})
+
+describe('Faltas e atestados do Flit — confirmada que o Flit mudou', () => {
+  const confirmada = {
+    ...fila[0], id: 'iX', status: 'confirmada', ocorrencia_id: 'ocX', decidido_em: '2026-12-02T10:00:00.000Z',
+  }
+  beforeEach(() => {
+    chamadas.inserts = []
+    chamadas.rpcs = []
+    mock.fila = [confirmada]
+  })
+
+  it('destaca a ocorrência confirmada cujo dia mudou no Flit depois da confirmação', async () => {
+    mock.ponto = {
+      data: [{ colaborador_id: 'cA', data: '2026-12-01', tipo_realizado: 'Atestado', tipo_previsto: 'Dia trabalhado', mudou_em: '2026-12-03T08:00:00.000Z' }],
+      error: null,
+    }
+    render(
+      <MemoryRouter>
+        <FaltasAtestadosFlitPage />
+      </MemoryRouter>
+    )
+    expect(await screen.findByText(/1 ocorrência confirmada: O Flit mudou este dia depois da confirmação/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mostrar' })).toBeInTheDocument()
+    expect(await screen.findByText('O Flit mudou este dia depois da confirmação — revise a ocorrência')).toBeInTheDocument()
+    // nada é cancelado sozinho
+    expect(chamadas.rpcs).toEqual([])
+  })
+
+  it('sem acesso a ponto_flit_dias (financeiro/inspetoria), o destaque some sem erro', async () => {
+    mock.ponto = { data: null as unknown as unknown[], error: { message: 'permission denied for table ponto_flit_dias' } }
+    render(
+      <MemoryRouter>
+        <FaltasAtestadosFlitPage />
+      </MemoryRouter>
+    )
+    await screen.findByText('Pessoa Ficticia A')
+    expect(screen.queryByText(/depois da confirmação/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Erro ao carregar/)).not.toBeInTheDocument()
   })
 })

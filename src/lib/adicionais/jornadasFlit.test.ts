@@ -8,6 +8,7 @@ import {
   extrairDiasDaPagina,
   faixasDeBusca,
   indexarColaboradoresPorCpf,
+  indexarDemissoesFlit,
   intervalosDoSync,
   linhaTemSubstituto,
   mapearStatusFlit,
@@ -104,8 +105,8 @@ describe('mapearStatusFlit — decisões da gestora (09/12/2026)', () => {
     expect(mapearStatusFlit(tipo, 'Dia trabalhado')).toEqual({ status, motivoRevisao: null })
   })
 
-  it('Atestado em dia de FOLGA prevista vira folga (igual ao PDF)', () => {
-    expect(mapearStatusFlit('Atestado', 'Folga').status).toBe('folga')
+  it('Atestado conta SEMPRE como atestado, mesmo com FOLGA prevista (decisão de 12/12/2026)', () => {
+    expect(mapearStatusFlit('Atestado', 'Folga')).toEqual({ status: 'afastado', motivoRevisao: null })
     expect(mapearStatusFlit('Atestado', 'Dia trabalhado').status).toBe('afastado')
   })
 
@@ -140,7 +141,7 @@ describe('classificacaoOcorrenciaFlit — mesma classificação do PDF', () => {
   it('falta, atestado, não trabalhado, trabalhado e outro', () => {
     expect(classificacaoOcorrenciaFlit('Falta', 'Dia trabalhado')).toBe('falta')
     expect(classificacaoOcorrenciaFlit('Atestado', 'Dia trabalhado')).toBe('atestado')
-    expect(classificacaoOcorrenciaFlit('Atestado', 'Folga')).toBe('nao_trabalhado')
+    expect(classificacaoOcorrenciaFlit('Atestado', 'Folga')).toBe('atestado') // atestado sempre conta
     expect(classificacaoOcorrenciaFlit('Folga', null)).toBe('nao_trabalhado')
     expect(classificacaoOcorrenciaFlit('Feriado', null)).toBe('nao_trabalhado')
     expect(classificacaoOcorrenciaFlit('Férias', null)).toBe('nao_trabalhado')
@@ -460,7 +461,7 @@ describe('montarFilaFlit — mesmo agrupamento do PDF (planejarOcorrencias)', ()
     resolvido('c1', '2026-12-06', 'Folga', 'Folga'),
     resolvido('c1', '2026-12-07', 'Atestado'),
     resolvido('c1', '2026-12-08', 'Dia trabalhado'),
-    resolvido('c1', '2026-12-09', 'Atestado', 'Folga'), // em folga prevista: não é atestado
+    resolvido('c1', '2026-12-09', 'Atestado', 'Folga'), // em folga prevista: continua atestado (12/12/2026)
     resolvido('c1', '2026-12-10', 'Suspensão'),
   ]
 
@@ -470,6 +471,7 @@ describe('montarFilaFlit — mesmo agrupamento do PDF (planejarOcorrencias)', ()
       ['Falta Injustificada', '2026-12-01', '2026-12-02', 2],
       ['Falta Injustificada', '2026-12-04', '2026-12-04', 1],
       ['Falta Justificada (atestado)', '2026-12-05', '2026-12-07', 3],
+      ['Falta Justificada (atestado)', '2026-12-09', '2026-12-09', 1],
     ])
     expect(fila[0].chave).toBe(chaveItemFila('c1', 'Falta Injustificada', '2026-12-01', '2026-12-02'))
   })
@@ -545,6 +547,111 @@ describe('reconciliarFilaFlit', () => {
     const r = reconciliarFilaFlit(planejados, [atual('i1', 'Falta Injustificada', '2026-11-19', '2026-11-20', 'pendente')], intervalos)
     expect(r.inserir).toEqual([])
     expect(r.obsoletar).toEqual([])
+  })
+})
+
+// ===================== Demitidos (decisão da gestora, 12/12/2026) =====================
+
+describe('demitidos — dias depois da data de demissão', () => {
+  const intervalos = [{ inicio: '2026-11-20', fim: '2026-12-08' }]
+  const vinculos = [{ id: 'v1', colaborador_id: 'c1', data_inicio: '2026-11-20', data_fim: null }]
+  const demissoes = indexarDemissoesFlit([
+    { id: 'c1', data_demissao: '2026-11-26' },
+    { id: 'c2', data_demissao: null },
+    { id: 'c3', data_demissao: 'invalida' },
+  ])
+
+  it('indexa só datas válidas', () => {
+    expect([...demissoes]).toEqual([['c1', '2026-11-26']])
+  })
+
+  it('folga é gravada; dia de trabalho não grava e gera UM aviso por pessoa', () => {
+    const r = reconciliarCalendarioFlit({
+      dias: [
+        resolvido('c1', '2026-11-26', 'Falta'), // dia da própria demissão: regra normal
+        resolvido('c1', '2026-11-27', 'Falta'),
+        resolvido('c1', '2026-11-28', 'Folga', 'Folga'),
+        resolvido('c1', '2026-11-29', 'Falta', 'Folga'), // previsto Folga → folga
+        resolvido('c1', '2026-11-30', 'Dia trabalhado'),
+        resolvido('c1', '2026-12-01', 'Falta'), // já tem substituto: fora do aviso
+      ],
+      vinculos,
+      calendario: [
+        { vinculo_id: 'v1', data: '2026-12-01', status: 'falta', substituto_colaborador_id: 'cX', substituto_sem_adicional: false },
+      ],
+      intervalos,
+      demissoes,
+    })
+    expect(r.upserts).toEqual([
+      { vinculo_id: 'v1', data: '2026-11-26', status: 'falta' },
+      { vinculo_id: 'v1', data: '2026-11-28', status: 'folga' },
+      { vinculo_id: 'v1', data: '2026-11-29', status: 'folga' },
+    ])
+    expect(r.posDemissaoNaoGravados).toBe(3)
+    expect(r.semRegistroNoFlit).toBe(0)
+    const avisos = r.avisos.filter((a) => a.tipo === 'demitido_sem_substituto')
+    expect(avisos).toEqual([
+      {
+        tipo: 'demitido_sem_substituto',
+        colaborador_id: 'c1',
+        data: '2026-11-27',
+        de: '2026-11-26',
+        para: null,
+        dias: 2,
+        mensagem: 'demitido(a) em 26/11 — 2 dias de trabalho sem lançamento a partir de 27/11: lance o substituto',
+      },
+    ])
+    expect(r.avisos[0].tipo).toBe('demitido_sem_substituto') // no topo
+  })
+
+  it('feriado depois da demissão grava folga; Falta BH não grava e entra no aviso', () => {
+    const r = reconciliarCalendarioFlit({
+      dias: [resolvido('c1', '2026-11-27', 'Feriado'), resolvido('c1', '2026-11-28', 'Falta BH')],
+      vinculos,
+      calendario: [],
+      intervalos,
+      demissoes,
+    })
+    expect(r.upserts).toEqual([{ vinculo_id: 'v1', data: '2026-11-27', status: 'folga' }])
+    expect(r.posDemissaoNaoGravados).toBe(1)
+    expect(r.avisos).toEqual([
+      expect.objectContaining({ tipo: 'demitido_sem_substituto', data: '2026-11-28', dias: 1, mensagem: expect.stringContaining('1 dia de trabalho') }),
+    ])
+  })
+
+  it('sem data de demissão, nada muda', () => {
+    const r = reconciliarCalendarioFlit({ dias: [resolvido('c1', '2026-11-27', 'Falta')], vinculos, calendario: [], intervalos })
+    expect(r.upserts).toEqual([{ vinculo_id: 'v1', data: '2026-11-27', status: 'falta' }])
+  })
+
+  it('a fila ignora os dias depois da demissão', () => {
+    const fila = montarFilaFlit(
+      [resolvido('c1', '2026-11-25', 'Falta'), resolvido('c1', '2026-11-26', 'Falta'), resolvido('c1', '2026-11-27', 'Falta'), resolvido('c1', '2026-11-28', 'Atestado')],
+      demissoes
+    )
+    expect(fila.map((i) => [i.tipo, i.data_inicio, i.data_fim])).toEqual([['Falta Injustificada', '2026-11-25', '2026-11-26']])
+  })
+
+  it('pendente depois da demissão vira obsoleta; confirmada não é mexida nem avisada', () => {
+    const atual = (id: string, ini: string, fim: string, status: ItemFilaAtual['status']): ItemFilaAtual => ({
+      id, colaborador_id: 'c1', tipo: 'Falta Injustificada', data_inicio: ini, data_fim: fim, status,
+      chave: chaveItemFila('c1', 'Falta Injustificada', ini, fim), ocorrencia_id: status === 'confirmada' ? 'oc' : null,
+    })
+    const planejados = montarFilaFlit([resolvido('c1', '2026-11-25', 'Falta'), resolvido('c1', '2026-11-26', 'Falta'), resolvido('c1', '2026-11-27', 'Falta')], demissoes)
+    const r = reconciliarFilaFlit(
+      planejados,
+      [
+        atual('i1', '2026-11-25', '2026-11-27', 'pendente'), // atravessa a demissão → obsoleta e volta cortada
+        atual('i2', '2026-11-28', '2026-11-28', 'pendente'),
+        atual('i3', '2026-11-30', '2026-11-30', 'confirmada'),
+        atual('i4', '2026-12-15', '2026-12-15', 'pendente'), // fora da janela, depois da demissão
+      ],
+      intervalos,
+      demissoes
+    )
+    expect(r.obsoletar.sort()).toEqual(['i1', 'i2', 'i4'])
+    expect(r.inserir.map((i) => [i.data_inicio, i.data_fim])).toEqual([['2026-11-25', '2026-11-26']])
+    expect(r.avisos).toEqual([])
   })
 })
 

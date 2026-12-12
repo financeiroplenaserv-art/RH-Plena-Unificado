@@ -552,4 +552,15 @@ Só consultas SELECT (Management API, `scripts/lib/executar-sql-arquivo.ps1`). N
 4. **Conferir com o PDF/Flit:** Vanderley e Walace em 07/12 (falta editada sem batida — se estiver errada, corrigir NO FLIT); José Orlando 03/12 (atestado em dia de folga = folga ou afastado?).
 5. **Ação de cadastro (gestora/DP):** encerrar os vínculos de adicionais da Alessandra (26/11) e do Alexandre (01/12) e criar o vínculo de quem assumiu o posto; não confirmar os 4 itens falsos da fila.
 
+### 12/12/2026: decisões da gestora
+1. **Fila:** continua como no PDF — o mesário marca quais faltas valida e só essas viram ocorrência. Sem selo de "pode corrigir até 19/MM" (sistema auto-explicativo, não manual). O mesário corrige até o dia 19 em regra; raramente depois. Falta CONFIRMADA que depois muda no Flit → **destaque na própria fila** ("O Flit mudou este dia depois da confirmação — revise a ocorrência"); nunca cancelar sozinho.
+2/3/5. **Demitido:** uma linha de vínculo por período; quando o titular é demitido, o substituto assume NA MESMA LINHA (o mesário lança o substituto); no período seguinte o substituto já começa com vínculo próprio. Regra no sync: depois da demissão, **folgas do Flit são mantidas**; dias de trabalho **não gravam falta** (ficam livres para o substituto) + aviso "<nome> demitido(a) em dd/mm"; a fila ignora esses dias (pendentes viram obsoletos). Nada de encerrar vínculo.
+4. **Ajuste do mesário (letra "A" nas batidas = `editado_no_flit`) é o que vale.** Leitura em sombra de 12/12 11h43 confirmou: Vanderley 07/12 Falta→Dia trabalhado; Walace 07/12 Falta→Abono; mais 11 faltas corrigidas (Regina, Tayrone, Thiago, Ronald, Patricia, Wanderson) e **11 itens da fila obsoletados sozinhos**.
+- **Atestado sempre = atestado (afastado), mesmo em dia de folga** (caso José Orlando 03/12).
+- **Abono:** continua NÃO gravado, só aviso/revisão (decisão de 12/12, apesar de aparecer no Flit).
+- Releitura do período anterior: mantém até o dia 25.
+- Depois da demissão, **Feriado também fica como folga** (Falta BH não grava, entra no aviso).
+
+**12/12/2026 — implementado e publicado (sombra):** ajustes em `jornadasFlit.ts`, `filaFlit.ts`, `FaltasAtestadosFlitPage`, `PontoFlitPage` (296 testes, tsc, lint, build ok). `sync-flit` **v2 publicada** (12h02 BRT). Leitura de conferência 12h03: ok; 14 dias pós-demissão não gravados; avisos "demitido(a) em 26/11 — 7 dias ... a partir de 27/11" (Alessandra) e "em 01/12 — 3 dias a partir de 07/12" (Alexandre; 02–05/12 já tinham substituto); os 4 itens falsos + 6 de outros demitidos (Daniella, Pedro Henrique, Rafaela) viraram **obsoletos**. Ainda em sombra, cron NÃO agendado, frontend NÃO publicado, **mudanças sem commit**.
+
 **Depois das decisões (ordem):** implementar o que for aprovado → testes → republicar `sync-flit` → nova execução em sombra e comparar → agendar o cron (passo 6 do `APLICAR_SYNC_FLIT.md`) → alguns dias em sombra → ligar modo gravar → merge na main + deploy do frontend (checklist AGENTS.md §10). Nada do frontend novo está no ar.

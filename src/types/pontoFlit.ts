@@ -20,7 +20,13 @@ export interface PontoFlitDia {
 }
 
 export interface AvisoSyncFlit {
-  tipo: 'substituto_mudou' | 'ocorrencia_confirmada_mudou' | 'revisao' | 'cpf_ambiguo' | 'registro_duplicado'
+  tipo:
+    | 'substituto_mudou'
+    | 'ocorrencia_confirmada_mudou'
+    | 'revisao'
+    | 'cpf_ambiguo'
+    | 'registro_duplicado'
+    | 'demitido_sem_substituto'
   colaborador_id?: string | null
   /** cpf_ambiguo: os cadastros candidatos */
   colaboradores?: string[]
@@ -29,6 +35,8 @@ export interface AvisoSyncFlit {
   data?: string | null
   de?: string | null
   para?: string | null
+  /** demitido_sem_substituto: dias de trabalho sem lançamento depois da demissão */
+  dias?: number
   mensagem: string
 }
 

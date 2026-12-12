@@ -38,6 +38,7 @@ const ROTULO_AVISO: Record<AvisoSyncFlit['tipo'], string> = {
   revisao: 'Tipo do Flit para revisar',
   cpf_ambiguo: 'CPF com mais de um cadastro ativo',
   registro_duplicado: 'Registro repetido no Flit',
+  demitido_sem_substituto: 'Demitido sem substituto',
 }
 
 function Numero({ rotulo, valor, destaque }: { rotulo: string; valor: number | null | undefined; destaque?: boolean }) {
@@ -209,7 +210,11 @@ export function PontoFlitPage() {
                                       ? a.colaboradores.map((id) => nomes.get(id) ?? '...').join(' / ')
                                       : '—'}</td>
                                 <td className="px-3 py-2 tabular-nums">{a.data ? formatarData(a.data) : '—'}</td>
-                                <td className="px-3 py-2 text-muted-foreground">{a.mensagem}</td>
+                                <td className="px-3 py-2 text-muted-foreground">
+                                  {a.tipo === 'demitido_sem_substituto' && a.colaborador_id
+                                    ? `${nomes.get(a.colaborador_id) ?? '...'} ${a.mensagem}`
+                                    : a.mensagem}
+                                </td>
                               </tr>
                             ))}
                           </tbody>

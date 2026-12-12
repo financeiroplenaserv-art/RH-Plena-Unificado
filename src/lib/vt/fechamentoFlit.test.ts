@@ -39,7 +39,8 @@ describe('diaFlitParaEspelho — só prova vira desconto/crédito', () => {
   it('falta, atestado, folga, feriado e férias são prova (com o tipo como categoria)', () => {
     expect(diaFlitParaEspelho(linha('2026-12-01', 'Falta'))).toEqual({ classificacao: 'falta', categoria: 'Falta' })
     expect(diaFlitParaEspelho(linha('2026-12-01', 'Atestado'))).toEqual({ classificacao: 'atestado', categoria: 'Atestado' })
-    expect(diaFlitParaEspelho(linha('2026-12-01', 'Atestado', { tipo_previsto: 'Folga' }))?.classificacao).toBe('nao_trabalhado')
+    // atestado conta sempre como atestado, mesmo com folga prevista (decisão de 12/12/2026)
+    expect(diaFlitParaEspelho(linha('2026-12-01', 'Atestado', { tipo_previsto: 'Folga' }))?.classificacao).toBe('atestado')
     expect(diaFlitParaEspelho(linha('2026-12-01', 'Feriado'))?.classificacao).toBe('nao_trabalhado')
     expect(diaFlitParaEspelho(linha('2026-12-01', 'Férias'))?.categoria).toBe('Férias')
   })

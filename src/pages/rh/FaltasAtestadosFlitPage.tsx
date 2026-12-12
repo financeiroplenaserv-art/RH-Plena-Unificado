@@ -17,10 +17,13 @@ import { estruturaAusente } from '@/lib/materiais/erros'
 import { MENSAGEM_MIGRATION_186 } from '@/lib/adicionais/pontoFlitStatus'
 import {
   ROTULO_STATUS_FILA,
+  TEXTO_CONFIRMADA_MUDOU,
   confirmarItensEmLote,
+  idsConfirmadasQueMudaram,
   payloadOcorrenciaDaFila,
   podeDecidirFilaFlit,
   textoResumoLote,
+  type LinhaPontoMudanca,
   type ResultadoConfirmacaoFila,
   type ResumoLoteFila,
 } from '@/lib/ocorrencias/filaFlit'
@@ -66,6 +69,7 @@ export function FaltasAtestadosFlitPage() {
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set())
   const [progresso, setProgresso] = useState<{ feitos: number; total: number } | null>(null)
   const [resumoLote, setResumoLote] = useState<ResumoLoteFila | null>(null)
+  const [alteradas, setAlteradas] = useState<Set<string>>(new Set())
 
   const carregar = useCallback(async () => {
     setCarregando(true)
@@ -111,11 +115,52 @@ export function FaltasAtestadosFlitPage() {
     void carregar()
   }, [carregar])
 
+  /**
+   * Confirmadas que o Flit mudou DEPOIS da confirmação (ponto_flit_dias.mudou_em
+   * > decidido_em). ponto_flit_dias é is_editor(): para financeiro/inspetoria a
+   * leitura volta vazia ou com erro — o destaque some, sem quebrar a tela.
+   */
+  const carregarAlteradas = useCallback(async () => {
+    try {
+      const linhas: LinhaPontoMudanca[] = []
+      for (let de = 0; ; de += PAGINA) {
+        const { data, error } = await supabase
+          .from('ponto_flit_dias')
+          .select('colaborador_id, data, tipo_realizado, tipo_previsto, mudou_em')
+          .not('mudou_em', 'is', null)
+          .order('id')
+          .range(de, de + PAGINA - 1)
+        if (error) return setAlteradas(new Set())
+        linhas.push(...((data ?? []) as LinhaPontoMudanca[]))
+        if (!data || data.length < PAGINA) break
+      }
+      const ids = [...new Set(linhas.map((l) => l.colaborador_id))]
+      const confirmadas: PontoFlitFilaItem[] = []
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await supabase
+          .from('ponto_flit_fila')
+          .select('id, colaborador_id, natureza, data_inicio, data_fim, status, decidido_em')
+          .eq('status', 'confirmada')
+          .in('colaborador_id', ids.slice(i, i + 100))
+        if (error) return setAlteradas(new Set())
+        confirmadas.push(...((data ?? []) as PontoFlitFilaItem[]))
+      }
+      setAlteradas(idsConfirmadasQueMudaram(confirmadas, linhas))
+    } catch {
+      setAlteradas(new Set())
+    }
+  }, [])
+
+  useEffect(() => {
+    void carregarAlteradas()
+  }, [carregarAlteradas])
+
   const visiveis = useMemo(() => {
     const termo = normalizar(busca.trim())
-    if (!termo) return itens
-    return itens.filter((i) => normalizar(colabs.get(i.colaborador_id)?.nome_completo ?? '').includes(termo))
-  }, [itens, colabs, busca])
+    const lista = termo ? itens.filter((i) => normalizar(colabs.get(i.colaborador_id)?.nome_completo ?? '').includes(termo)) : itens
+    // Confirmadas que o Flit mudou vêm primeiro (pedem revisão)
+    return alteradas.size === 0 ? lista : [...lista].sort((a, b) => Number(alteradas.has(b.id)) - Number(alteradas.has(a.id)))
+  }, [itens, colabs, busca, alteradas])
 
   const pendentesVisiveis = useMemo(() => visiveis.filter((i) => i.status === 'pendente'), [visiveis])
   const qtdSelecionados = pendentesVisiveis.filter((i) => selecionados.has(i.id)).length
@@ -233,6 +278,19 @@ export function FaltasAtestadosFlitPage() {
         </div>
       )}
       {erro && <div className="rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">Erro ao carregar a fila: {erro}</div>}
+      {alteradas.size > 0 && !migrationPendente && (
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="font-medium">
+            {alteradas.size === 1 ? '1 ocorrência confirmada' : `${alteradas.size} ocorrências confirmadas`}: {TEXTO_CONFIRMADA_MUDOU}.
+          </span>
+          {filtro !== 'confirmada' && filtro !== 'todos' && (
+            <ModuleButton size="sm" variant="outline" className="ml-auto" onClick={() => setFiltro('confirmada')}>
+              Mostrar
+            </ModuleButton>
+          )}
+        </div>
+      )}
       {!podeDecidir && !migrationPendente && (
         <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm text-blue-800">
           Seu perfil pode consultar a fila, mas quem confirma ou descarta são admin, gestor, RH, DP, mesa, financeiro e inspetoria.
@@ -330,7 +388,10 @@ export function FaltasAtestadosFlitPage() {
                 </thead>
                 <tbody>
                   {visiveis.map((i) => (
-                    <tr key={i.id} className="border-b border-border hover:bg-accent/40">
+                    <tr
+                      key={i.id}
+                      className={`border-b border-border hover:bg-accent/40 ${alteradas.has(i.id) ? 'bg-amber-50' : ''}`}
+                    >
                       {podeDecidir && (
                         <td className="px-3 py-2">
                           {i.status === 'pendente' && (
@@ -355,6 +416,12 @@ export function FaltasAtestadosFlitPage() {
                         <StatusBadge variant={VARIANTE[i.status]}>{ROTULO_STATUS_FILA[i.status]}</StatusBadge>
                         {i.status === 'descartada' && i.motivo_descarte && (
                           <div className="mt-1 text-[11px] text-muted-foreground">Motivo: {i.motivo_descarte}</div>
+                        )}
+                        {i.status === 'confirmada' && alteradas.has(i.id) && (
+                          <div className="mt-1 flex items-start gap-1 text-[12px] font-medium text-amber-800">
+                            <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                            <span>{TEXTO_CONFIRMADA_MUDOU}</span>
+                          </div>
                         )}
                         {i.status === 'obsoleta' && (
                           <div className="mt-1 text-[11px] text-muted-foreground">O Flit não confirma mais este período (mudou o tipo ou os dias).</div>
