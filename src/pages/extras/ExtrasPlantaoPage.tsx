@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Save, X, RotateCcw } from 'lucide-react'
+import { MessageCircle, Save, X, RotateCcw } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { useExtras } from '@/hooks/useExtras'
+import { useAuth } from '@/hooks/useAuth'
 import { useColaboradores } from '@/hooks/useColaboradores'
 import { useDepartamentos } from '@/hooks/useDepartamentos'
 import { AutocompleteColaborador } from '@/components/AutocompleteColaborador'
@@ -22,6 +23,8 @@ import { nomeDepartamento, mascaraMoeda, mascaraMoedaInput, parseMoeda, hojeBras
 import type { Colaborador } from '@/types/database'
 import type { Extra, TurnoExtra, CategoriaOcorrencia, MotivoExtra, ComunicacaoTipo } from '@/types/extras'
 import { SUBSTITUTO_SEM_NOME } from '@/types/extras'
+import { AvisoClienteDialog } from '@/components/extras/AvisoClienteDialog'
+import { extraParaAviso, ofereceAvisoCliente, type ExtraAviso } from '@/lib/extras/avisoCliente'
 
 const TURNOS: TurnoExtra[] = ['Dia', 'Manhã', 'Tarde', 'Noite', 'Noite anterior']
 const CATEGORIAS: CategoriaOcorrencia[] = ['Limpeza', 'Portaria', 'Operacional', 'Zelador', 'Jardinagem', 'Medidas disciplinares', 'Outros']
@@ -58,6 +61,7 @@ const extraVazio = (): Omit<Extra, 'id' | 'created_at' | 'updated_at'> => ({
 
 export function ExtrasPlantaoPage() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { categorias, listar, listarCategorias, criar } = useExtras()
   const { listarResumido: listarColaboradores } = useColaboradores()
   const { departamentos, listar: listarDepartamentos } = useDepartamentos()
@@ -80,6 +84,13 @@ export function ExtrasPlantaoPage() {
   const [substitutoSemNome, setSubstitutoSemNome] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [valorInput, setValorInput] = useState(mascaraMoedaInput(String(form.valor)))
+  // Último registro com falta salvo nesta sessão — oferece o aviso ao cliente
+  // sem interromper a sequência de lançamentos do plantão.
+  const [ultimoSalvo, setUltimoSalvo] = useState<ExtraAviso | null>(null)
+  const [avisoAberto, setAvisoAberto] = useState(false)
+  // Aberto sozinho logo depois de salvar = fechar exige declarar o motivo.
+  // Aberto pelo botão (reenvio) = fechar livre.
+  const [avisoObrigatorio, setAvisoObrigatorio] = useState(false)
 
   useEffect(() => {
     listar()
@@ -185,11 +196,15 @@ export function ExtrasPlantaoPage() {
       payload.substituto_nome = SUBSTITUTO_SEM_NOME
     }
 
-    const sucesso = await criar(payload)
+    const criado = await criar(payload)
     setSalvando(false)
 
-    if (sucesso) {
+    if (criado) {
       toast.success('Registro salvo com sucesso')
+      const paraAviso = ofereceAvisoCliente(criado) ? extraParaAviso(criado.id, criado) : null
+      setUltimoSalvo(paraAviso)
+      setAvisoObrigatorio(!!paraAviso)
+      setAvisoAberto(!!paraAviso)
       limparFormulario()
     }
   }
@@ -198,6 +213,19 @@ export function ExtrasPlantaoPage() {
     <div className="min-h-screen bg-background p-3 pb-8">
       <div className="mx-auto max-w-md space-y-4">
         <PageHeader backTo="/extras/lancamentos" title="Registro de Plantão" description="Faltas e substituições" />
+
+        {ultimoSalvo && (
+          <ModuleCard className="!p-4">
+            <p className="text-sm text-muted-foreground">Registro salvo</p>
+            <p className="font-medium">
+              {ultimoSalvo.colaborador_ausente_nome || 'Falta'} — {ultimoSalvo.posto || ultimoSalvo.departamento_nome}
+            </p>
+            <ModuleButton type="button" className="mt-3 h-12 w-full text-base" onClick={() => { setAvisoObrigatorio(false); setAvisoAberto(true) }}>
+              <MessageCircle className="w-5 h-5 mr-2" />
+              Avisar cliente no WhatsApp
+            </ModuleButton>
+          </ModuleCard>
+        )}
 
         <form onSubmit={handleSubmit}>
           <ModuleCard className="!p-4">
@@ -394,8 +422,7 @@ export function ExtrasPlantaoPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {COMUNICACOES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-                </SelectContent>
+                  {COMUNICACOES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}                </SelectContent>
               </Select>
             </div>
 
@@ -461,6 +488,14 @@ export function ExtrasPlantaoPage() {
         </ModuleCard>
       </form>
     </div>
+
+    <AvisoClienteDialog
+      aberto={avisoAberto && !!ultimoSalvo}
+      onOpenChange={setAvisoAberto}
+      extra={ultimoSalvo}
+      exigirDeclaracao={avisoObrigatorio}
+      usuarioNome={user?.nome ?? ''}
+    />
   </div>
   )
 }

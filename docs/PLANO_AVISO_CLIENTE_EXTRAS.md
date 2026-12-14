@@ -1,5 +1,9 @@
 # Aviso ao cliente quando há falta/substituição em Extras — PLANO (09/12/2026)
 
+> **PONTO DE RETOMADA (12/12/2026, fim do dia):** implementado na branch `flit-integracao` (SEM commit, SEM deploy): dialog `src/components/extras/AvisoClienteDialog.tsx`, `src/lib/extras/avisoCliente*.ts`, botões nas 3 telas de Extras. Testado pela gestora no localhost: abrir WhatsApp Web direto (aba nomeada), Ctrl+V cola o cartão com o texto como legenda = uma mensagem só ✔. Registro da comunicação só no "Concluir" ✔. Um teste gravou num extra real (ABAETÉ 11/12) e foi DESFEITO (backup `dados-locais/backup_extra_teste_aviso_2026-12-12.json`). **Em andamento quando a sessão parou:** executor aplicando o cartão VERTICAL aprovado (duas fotos, texto da Opção 3, variações hoje/passada/futura, ficha Posto+Setor) e a mensagem curta — conferir se terminou (testes, tsc, lint, build), gerar amostra, gestora testar no localhost (`npm run dev`) com "Outra pessoa" + número dela e clicar em FECHAR (não Concluir), depois commit + merge na main + deploy (checklist AGENTS.md §10). Pendentes da gestora: "Boa noite" na madrugada (0h–4h59)?; e-mail→WhatsApp no reenvio ok?; guiar o cadastro na API oficial do WhatsApp (Meta) — ela quer, número da mesa operacional no WhatsApp Business (coexistência), cobrança só dos avisos por modelo.
+
+**Trava do aviso (decisão 14/12/2026):** na janela aberta logo depois de salvar um extra com ausente (e na correção após troca de substituto), fechar sem "Concluir" (X, Esc, clique fora ou Fechar) leva ao passo "Não vou enviar agora": motivo obrigatório (telefone/pessoalmente, posto sem contato, cliente não quer, ou Outro com texto), checkbox de responsabilidade e confirmação. Confirmar grava `comunicacao_tipo = 'Não enviado'` (data/hora de Brasília) e `comunicacao_detalhes` com motivo, nome de quem declarou e data/hora; falha na gravação não fecha. Reenvio pelo botão "Avisar cliente" segue com fechar livre; Concluir sobrescreve para WhatsApp. Na lista de lançamentos, selo vermelho "Aviso não enviado" (com o nome) e filtro "Só aviso não enviado". Sem migration (a coluna é texto sem CHECK). Plantão e Falta Mobile passaram a abrir a janela sozinhos após salvar (antes só pelo botão).
+
 **Situação: em definição com a gestora. NADA implementado.** Começar só depois de entregue a integração do Flit (`docs/HANDOFF_09-12-2026_FLIT_API.md`).
 
 ## Hoje
@@ -60,3 +64,14 @@ Pendente de redação fina: a ordem "Bom dia, Prezado(a) X!" pode ser ajustada p
   - **Celular:** compartilhamento nativo (Web Share API com arquivo), em que a pessoa escolhe o WhatsApp e o contato.
     - Se o aparelho não suportar, cai no modo computador.
   - Sem foto cadastrada: só o texto, com aviso.
+
+## Decisões de 12/12/2026 (texto fechado)
+- Saudação: **"Bom dia, Prezado(a) X!"** (fica como no modelo).
+- Motivo padrão: **"Ausência justificada"**; quem envia pode trocar para o motivo lançado.
+- Local: usar o **nome do posto** (nome_curto) no lugar de "no seu condomínio" — ex.: "uma ausência em nossa equipe no ABAETÉ hoje, 12/12". Data diferente de hoje → "em dd/mm" no lugar de "hoje, dd/mm".
+- Situação: implementação iniciada em 12/12/2026 (OK da gestora).
+- **Foto do substituto** no cartão em imagem (reafirmado).
+- **Cartão final (12/12, tarde):** VERTICAL, fundo branco, **duas fotos** (ausente menor e em preto e branco → seta verde → substituto maior com ✓), texto formal ("precisou se ausentar ... por motivo particular. Para assegurar a continuidade do atendimento, a Plena designou Y, profissional da nossa equipe, que seguirá a rotina do posto com o mesmo padrão de qualidade."), data só no cabeçalho, ficha só com Posto e Setor. Variações automáticas pela data: hoje / passada / **futura** ("Informamos com antecedência... precisará se ausentar no dia dd/mm"; sem substituto: "A Plena já está organizando a cobertura..."). Objetivo: cliente seguro e a ausência como imprevisto do colaborador, não falha da Plena. Mock aprovado: `exemplo-cartao-final.html` (scratchpad da sessão).
+- **Mensagem curta no WhatsApp** (o cartão explica tudo): saudação + "Segue o comunicado de substituição da nossa equipe no <POSTO>." + fecho. Seletor de motivo removido (sempre "motivo particular").
+- Fecho da mensagem: "Agradecemos a compreensão e a parceria. Seguimos plenamente à disposição." (trocadilho com Plena — ideia de parceria).
+- **Destinatário editável:** contato principal do posto (padrão), 2º contato quando houver, ou "Outra pessoa" (nome + telefone). Nome e telefone editáveis antes de enviar; "outra pessoa" vale só para o envio, não altera o cadastro do posto.

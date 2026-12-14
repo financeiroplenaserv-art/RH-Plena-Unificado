@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Save, X, ChevronLeft, ChevronRight, Check, House } from 'lucide-react'
+import { Save, X, ChevronLeft, ChevronRight, Check, House, MessageCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
 import { useExtras } from '@/hooks/useExtras'
@@ -16,6 +16,8 @@ import {
 } from '@/lib/departamentos'
 import type { Extra, TurnoExtra, MotivoExtra, ComunicacaoTipo, CategoriaOcorrencia } from '@/types/extras'
 import { SUBSTITUTO_SEM_NOME } from '@/types/extras'
+import { AvisoClienteDialog } from '@/components/extras/AvisoClienteDialog'
+import { extraParaAviso, ofereceAvisoCliente, type ExtraAviso } from '@/lib/extras/avisoCliente'
 
 const TURNOS: TurnoExtra[] = ['Dia', 'Manhã', 'Tarde', 'Noite', 'Noite anterior']
 const CATEGORIAS: CategoriaOcorrencia[] = ['Limpeza', 'Portaria', 'Operacional', 'Zelador', 'Jardinagem', 'Medidas disciplinares', 'Outros']
@@ -272,6 +274,11 @@ export function MobileFaltaPage() {
   const [salvando, setSalvando] = useState(false)
   const [sucesso, setSucesso] = useState(false)
   const [erros, setErros] = useState<Record<string, string>>({})
+  // Registro salvo com falta → oferece o aviso ao cliente na tela de sucesso.
+  const [salvoParaAviso, setSalvoParaAviso] = useState<ExtraAviso | null>(null)
+  const [avisoAberto, setAvisoAberto] = useState(false)
+  // Aberto sozinho logo depois de salvar = fechar exige declarar o motivo.
+  const [avisoObrigatorio, setAvisoObrigatorio] = useState(false)
 
   const [data, setData] = useState(() => hojeBrasil())
   const [turno, setTurno] = useState<TurnoExtra>('Dia')
@@ -406,6 +413,8 @@ export function MobileFaltaPage() {
     setComunicacaoDetalhes('')
     setObservacoes('')
     setSucesso(false)
+    setSalvoParaAviso(null)
+    setAvisoAberto(false)
   }
 
   const validarPasso = (p = passo) => {
@@ -530,6 +539,11 @@ export function MobileFaltaPage() {
     }
 
     if (novoId) {
+      const paraAviso =
+        typeof novoId === 'string' && ofereceAvisoCliente(payload) ? extraParaAviso(novoId, payload) : null
+      setSalvoParaAviso(paraAviso)
+      setAvisoObrigatorio(!!paraAviso)
+      setAvisoAberto(!!paraAviso)
       setSucesso(true)
       toast.success('Registro salvo')
     }
@@ -547,6 +561,15 @@ export function MobileFaltaPage() {
             <p className="text-base text-slate-500 mt-2">A falta foi registrada com sucesso.</p>
           </div>
           <div className="space-y-3">
+            {salvoParaAviso && (
+              <button
+                onClick={() => { setAvisoObrigatorio(false); setAvisoAberto(true) }}
+                className="w-full h-12 sm:h-14 rounded-xl bg-green-600 text-white font-semibold text-base sm:text-lg flex items-center justify-center"
+              >
+                <MessageCircle className="w-5 h-5 mr-2" />
+                Avisar cliente no WhatsApp
+              </button>
+            )}
             <button
               onClick={limpar}
               className="w-full h-12 sm:h-14 rounded-xl bg-slate-800 text-white font-semibold text-base sm:text-lg"
@@ -568,6 +591,13 @@ export function MobileFaltaPage() {
             </button>
           </div>
         </div>
+        <AvisoClienteDialog
+          aberto={avisoAberto && !!salvoParaAviso}
+          onOpenChange={setAvisoAberto}
+          extra={salvoParaAviso}
+          exigirDeclaracao={avisoObrigatorio}
+          usuarioNome={user?.nome ?? ''}
+        />
       </div>
     )
   }

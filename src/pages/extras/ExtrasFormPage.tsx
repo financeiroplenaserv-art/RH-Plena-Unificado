@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Save, X } from 'lucide-react'
+import { MessageCircle, Save, X } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { useExtras } from '@/hooks/useExtras'
+import { useAuth } from '@/hooks/useAuth'
 import { useColaboradores } from '@/hooks/useColaboradores'
 import { useDepartamentos } from '@/hooks/useDepartamentos'
 import { AutocompleteColaborador } from '@/components/AutocompleteColaborador'
@@ -22,6 +23,15 @@ import { nomeDepartamento, mascaraMoeda, mascaraMoedaInput, parseMoeda, formatar
 import type { Colaborador } from '@/types/database'
 import type { Extra, TurnoExtra, CategoriaOcorrencia, MotivoExtra, ComunicacaoTipo, StatusExtra } from '@/types/extras'
 import { SUBSTITUTO_SEM_NOME } from '@/types/extras'
+import { AvisoClienteDialog } from '@/components/extras/AvisoClienteDialog'
+import {
+  deveOferecerCorrecao,
+  extraParaAviso,
+  ofereceAvisoCliente,
+  type ExtraAviso,
+  type ExtraParaAviso,
+  type RegistroComunicacao,
+} from '@/lib/extras/avisoCliente'
 
 const TURNOS: TurnoExtra[] = ['Dia', 'Manhã', 'Tarde', 'Noite', 'Noite anterior']
 const CATEGORIAS: CategoriaOcorrencia[] = ['Limpeza', 'Portaria', 'Operacional', 'Zelador', 'Jardinagem', 'Medidas disciplinares', 'Outros']
@@ -67,6 +77,7 @@ const extraVazio = (): ExtraForm => ({
 export function ExtrasFormPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const { categorias, loading, listar, listarCategorias, buscarPorId, criar, atualizar, verificarDuplicado } = useExtras()
   const { listarResumido: listarColaboradores } = useColaboradores()
   const { departamentos, listar: listarDepartamentos } = useDepartamentos()
@@ -89,6 +100,12 @@ export function ExtrasFormPage() {
   const [substitutoSemNome, setSubstitutoSemNome] = useState(false)
   const [salvando, setSalvando] = useState(false)
   const [valorInput, setValorInput] = useState(mascaraMoedaInput(String(form.valor)))
+  // Aviso ao cliente no WhatsApp (12/12/2026). `voltarAoFechar`: aberto logo
+  // depois de salvar — ao fechar, segue para a lista como antes.
+  const [aviso, setAviso] = useState<{ extra: ExtraAviso; correcao: boolean; voltarAoFechar: boolean } | null>(null)
+  // Como o lançamento estava gravado ao abrir a edição: detecta a troca de
+  // substituto depois de um aviso já registrado (oferece a correção).
+  const [original, setOriginal] = useState<ExtraParaAviso | null>(null)
 
   useEffect(() => {
     listar()
@@ -132,6 +149,13 @@ export function ExtrasFormPage() {
             status: extra.status,
             usuario_id: extra.usuario_id,
             empresa_id: extra.empresa_id,
+          })
+          setOriginal({
+            colaborador_ausente_id: extra.colaborador_ausente_id,
+            colaborador_ausente_nome: extra.colaborador_ausente_nome,
+            substituto_id: extra.substituto_id,
+            substituto_nome: extra.substituto_nome,
+            comunicacao_tipo: extra.comunicacao_tipo,
           })
           setAusenteNaoAplica(!extra.colaborador_ausente_id)
           setSubstitutoSemNome(!extra.substituto_id && extra.substituto_nome === SUBSTITUTO_SEM_NOME)
@@ -272,11 +296,62 @@ export function ExtrasFormPage() {
       }
     }
 
-    const sucesso = id
-      ? await atualizar(id, payload)
-      : await criar(payload)
+    if (!id) {
+      const criado = await criar(payload)
+      setSalvando(false)
+      if (!criado) return
+      if (ofereceAvisoCliente(criado)) {
+        setAviso({ extra: extraParaAviso(criado.id, criado), correcao: false, voltarAoFechar: true })
+        return
+      }
+      navigate('/extras/lancamentos')
+      return
+    }
+
+    const sucesso = await atualizar(id, payload)
     setSalvando(false)
-    if (sucesso) navigate('/extras/lancamentos')
+    if (!sucesso) return
+    if (original && deveOferecerCorrecao(original, payload)) {
+      setAviso({ extra: extraParaAviso(id, payload), correcao: true, voltarAoFechar: true })
+      return
+    }
+    navigate('/extras/lancamentos')
+  }
+
+  // Reenvio pela edição: usa o que está na tela (substituto "SEM NOME" incluído).
+  const formComoAviso = (): ExtraAviso | null => {
+    if (!id || ausenteNaoAplica) return null
+    const dados = {
+      ...form,
+      categoria: form.categoria || null,
+      motivo: form.motivo || null,
+      substituto_id: substitutoSemNome ? null : form.substituto_id,
+      substituto_nome: substitutoSemNome ? SUBSTITUTO_SEM_NOME : form.substituto_nome,
+    }
+    return ofereceAvisoCliente(dados) ? extraParaAviso(id, dados) : null
+  }
+  const avisoReenvio = formComoAviso()
+
+  // Registro gravado pelo dialog: espelha na tela para o "Atualizar" não
+  // sobrescrever com os valores antigos, e passa a valer como "já avisado"
+  // com o substituto atual (não oferece correção do que acabou de ser enviado).
+  const aoRegistrarComunicacao = (registro: RegistroComunicacao) => {
+    setForm(prev => ({ ...prev, ...registro }))
+    if (aviso) {
+      setOriginal(prev => ({
+        ...(prev ?? {}),
+        substituto_id: aviso.extra.substituto_id,
+        substituto_nome: aviso.extra.substituto_nome,
+        comunicacao_tipo: registro.comunicacao_tipo,
+      }))
+    }
+  }
+
+  const fecharAviso = (aberto: boolean) => {
+    if (aberto) return
+    const voltar = aviso?.voltarAoFechar
+    setAviso(null)
+    if (voltar) navigate('/extras/lancamentos')
   }
 
   return (
@@ -524,7 +599,20 @@ export function ExtrasFormPage() {
         </ModuleCard>
 
         <ModuleCard className="mt-4">
-          <h3 className="mb-4 text-base font-semibold">Comunicação com o cliente</h3>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold">Comunicação com o cliente</h3>
+            {avisoReenvio && (
+              <ModuleButton
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setAviso({ extra: avisoReenvio, correcao: false, voltarAoFechar: false })}
+              >
+                <MessageCircle className="w-4 h-4 mr-2" />
+                Avisar cliente no WhatsApp
+              </ModuleButton>
+            )}
+          </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
             <div className="space-y-2">
               <Label>Meio de comunicação</Label>
@@ -534,6 +622,8 @@ export function ExtrasFormPage() {
                 </SelectTrigger>
                 <SelectContent>
                   {COMUNICACOES.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                  {/* Só aparece quando já foi declarado pela janela do aviso; não dá para escolher à mão. */}
+                  {form.comunicacao_tipo === 'Não enviado' && <SelectItem value="Não enviado">Não enviado</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
@@ -607,6 +697,16 @@ export function ExtrasFormPage() {
           </div>
         </ModuleCard>
       </form>
+
+      <AvisoClienteDialog
+        aberto={!!aviso}
+        onOpenChange={fecharAviso}
+        extra={aviso?.extra ?? null}
+        correcao={aviso?.correcao ?? false}
+        onRegistrado={aoRegistrarComunicacao}
+        exigirDeclaracao={aviso?.voltarAoFechar ?? false}
+        usuarioNome={user?.nome ?? ''}
+      />
     </ExtrasShell>
   )
 }

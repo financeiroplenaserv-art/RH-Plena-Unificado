@@ -31,6 +31,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useFiltroPersistente } from '@/hooks/useFiltroPersistente'
 import { ExtrasShell } from './ExtrasShell'
 import { podeEditarExtra, podeExcluirExtra } from '@/lib/permissoes'
+import { quemDeclarouNaoEnviado } from '@/lib/extras/avisoCliente'
 import type { StatusExtra, CategoriaOcorrencia } from '@/types/extras'
 
 const CATEGORIAS: CategoriaOcorrencia[] = ['Limpeza', 'Portaria', 'Operacional', 'Zelador', 'Jardinagem', 'Medidas disciplinares', 'Outros']
@@ -69,6 +70,7 @@ export function ExtrasLancamentosPage() {
   const [statusFiltro, setStatusFiltro] = useFiltroPersistente<string>('extras.lancamentos.status', 'todos')
   const [colaboradorFiltro, setColaboradorFiltro] = useFiltroPersistente<string>('extras.lancamentos.colaborador', 'todos')
   const [busca, setBusca] = useFiltroPersistente('extras.lancamentos.busca', '')
+  const [apenasNaoEnviado, setApenasNaoEnviado] = useFiltroPersistente<boolean>('extras.lancamentos.nao_enviado', false)
   const [confirmarExclusao, setConfirmarExclusao] = useState<string | null>(null)
 
   useEffect(() => {
@@ -88,6 +90,7 @@ export function ExtrasLancamentosPage() {
 
   const extrasFiltrados = useMemo(() => {
     let lista = extras
+    if (apenasNaoEnviado) lista = lista.filter(e => e.comunicacao_tipo === 'Não enviado')
     if (busca.trim()) {
       const termo = busca.trim().toLowerCase()
       lista = lista.filter(e =>
@@ -98,7 +101,7 @@ export function ExtrasLancamentosPage() {
       )
     }
     return lista
-  }, [extras, busca])
+  }, [extras, busca, apenasNaoEnviado])
 
   const handleExcluir = async (id: string) => {
     await remover(id)
@@ -121,6 +124,7 @@ export function ExtrasLancamentosPage() {
     setStatusFiltro('todos')
     setColaboradorFiltro('todos')
     setBusca('')
+    setApenasNaoEnviado(false)
   }
 
   return (
@@ -195,6 +199,19 @@ export function ExtrasLancamentosPage() {
             />
           </div>
         </div>
+        <div className="space-y-2 md:col-span-2">
+          <Label className="flex cursor-pointer items-center gap-2 text-sm font-normal">
+            <input
+              type="checkbox"
+              checked={apenasNaoEnviado}
+              onChange={e => setApenasNaoEnviado(e.target.checked)}
+            />
+            Só aviso não enviado
+          </Label>
+          {apenasNaoEnviado && (
+            <p className="text-xs font-medium text-amber-700">Filtro ativo: mostrando só extras com aviso não enviado.</p>
+          )}
+        </div>
       </Filters>
 
       <DataTable title="Resultados" count={extrasFiltrados.length}>
@@ -234,7 +251,19 @@ export function ExtrasLancamentosPage() {
                   <TableCell className="tabular-nums text-muted-foreground">{formatarDataBR(extra.data_ocorrencia)}</TableCell>
                   <TableCell className="break-words">{extra.departamento_nome || '—'}</TableCell>
                   <TableCell className="break-words">{extra.colaborador_ausente_nome || '—'}</TableCell>
-                  <TableCell className="break-words">{extra.substituto_nome || '—'}</TableCell>
+                  <TableCell className="break-words">
+                    {extra.substituto_nome || '—'}
+                    {extra.comunicacao_tipo === 'Não enviado' && (
+                      <div className="mt-1" title={extra.comunicacao_detalhes || undefined}>
+                        <StatusBadge variant="danger">Aviso não enviado</StatusBadge>
+                        {quemDeclarouNaoEnviado(extra.comunicacao_detalhes) && (
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                            por {quemDeclarouNaoEnviado(extra.comunicacao_detalhes)}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </TableCell>
                   <TableCell className="break-words">{extra.motivo}</TableCell>
                   <TableCell className="tabular-nums">{formatarMoeda(extra.valor)}</TableCell>
                   <TableCell>

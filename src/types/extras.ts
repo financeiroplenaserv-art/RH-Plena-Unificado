@@ -35,7 +35,7 @@ export type MotivoExtra =
   | 'Suspensão'
   | 'Treinamento'
 
-export type ComunicacaoTipo = 'WhatsApp' | 'Email' | 'Não se aplica'
+export type ComunicacaoTipo = 'WhatsApp' | 'Email' | 'Não se aplica' | 'Não enviado'
 
 /**
  * Substituto "SEM NOME" (04/08/2026): falta registrada sem ninguém cobrindo.
