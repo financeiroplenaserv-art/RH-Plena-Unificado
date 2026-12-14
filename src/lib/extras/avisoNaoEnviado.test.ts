@@ -15,7 +15,7 @@ describe('aviso não enviado', () => {
   it('extrai quem declarou, mesmo com motivo contendo "em"', () => {
     const r = registroAvisoNaoEnviado(new Date(2026, 11, 14, 9, 5), 'Cliente em viagem', 'Ana Souza')
     expect(quemDeclarouNaoEnviado(r.comunicacao_detalhes)).toBe('Ana Souza')
-    expect(quemDeclarouNaoEnviado('Aviso enviado pelo CORH')).toBeNull()
+    expect(quemDeclarouNaoEnviado('Enviado por Ana para Carla')).toBeNull()
     expect(quemDeclarouNaoEnviado(null)).toBeNull()
   })
 

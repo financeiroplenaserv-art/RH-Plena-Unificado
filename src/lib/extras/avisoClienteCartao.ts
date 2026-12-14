@@ -2,8 +2,9 @@
  * Cartão em imagem (PNG) do aviso ao cliente — desenho aprovado pela gestora
  * em 12/12/2026 (vertical, fundo branco, cantos arredondados).
  *
- * Cabeçalho (logo + data), título azul, as duas fotos (ausente menor, em preto
- * e branco; seta verde; substituto maior, colorido, com selo ✓), o texto do
+ * Cabeçalho (logo + data), título azul, as duas fotos coloridas (ausente menor;
+ * seta verde; substituto maior, com selo ✓ — 14/12/2026: ausente deixou de ser
+ * preto e branco), o texto do
  * comunicado com os nomes em negrito, a ficha (Posto e Setor) e o rodapé.
  * Sem substituto: só a foto do ausente, colorida e centralizada.
  *
@@ -160,6 +161,39 @@ function quebrarSimples(ctx: Ctx, texto: string, largura: number): string[] {
     p => ctx.measureText(p.texto).width,
     ctx.measureText(' ').width,
   ).map(l => l.map(p => p.texto).join(' '))
+}
+
+/** Largura do texto desenhado letra a letra com espaçamento. */
+function larguraComEspacamento(ctx: Ctx, texto: string, espacamento: number): number {
+  const larguras = [...texto].map(ch => ctx.measureText(ch).width)
+  return larguras.reduce((a, b) => a + b, 0) + espacamento * Math.max(0, larguras.length - 1)
+}
+
+/**
+ * Carinha triste amarela desenhada à mão (decisão da gestora, 14/12/2026):
+ * emoji de texto muda conforme o computador e pode virar quadradinho.
+ */
+function desenharCarinhaTriste(ctx: Ctx, cx: number, cy: number, r: number) {
+  ctx.save()
+  ctx.fillStyle = '#FFC83D'
+  caminhoCirculo(ctx, cx, cy, r)
+  ctx.fill()
+  ctx.strokeStyle = '#D99A00'
+  ctx.lineWidth = Math.max(1, r * 0.12)
+  ctx.stroke()
+  ctx.fillStyle = '#5B3A00'
+  caminhoCirculo(ctx, cx - r * 0.36, cy - r * 0.22, r * 0.13)
+  ctx.fill()
+  caminhoCirculo(ctx, cx + r * 0.36, cy - r * 0.22, r * 0.13)
+  ctx.fill()
+  // boca para baixo (arco com a curva para cima)
+  ctx.strokeStyle = '#5B3A00'
+  ctx.lineWidth = Math.max(1, r * 0.14)
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.arc(cx, cy + r * 0.62, r * 0.42, Math.PI * 1.2, Math.PI * 1.8)
+  ctx.stroke()
+  ctx.restore()
 }
 
 function textoComEspacamento(ctx: Ctx, texto: string, x: number, y: number, espacamento: number, alinhar: 'center' | 'left') {
@@ -319,6 +353,8 @@ interface BlocoPessoa {
   nome: string
   corRotulo: string
   diametro: number
+  /** Carinha triste depois do rótulo (só o ausente). */
+  carinhaTriste?: boolean
 }
 
 /** Altura do bloco foto + rótulo + nome (nome pode quebrar em 2 linhas). */
@@ -346,7 +382,18 @@ function desenharBlocoPessoa(
   ctx.textBaseline = 'top'
   ctx.fillStyle = b.corRotulo
   ctx.font = fonte(400, 12)
-  textoComEspacamento(ctx, b.rotulo.toLocaleUpperCase('pt-BR'), cx, y, s(1), 'center')
+  const rotulo = b.rotulo.toLocaleUpperCase('pt-BR')
+  if (b.carinhaTriste) {
+    // Rótulo + carinha centralizados juntos.
+    const rCarinha = s(8)
+    const vao = s(6)
+    const larg = larguraComEspacamento(ctx, rotulo, s(1))
+    const inicio = cx - (larg + vao + rCarinha * 2) / 2
+    textoComEspacamento(ctx, rotulo, inicio, y, s(1), 'left')
+    desenharCarinhaTriste(ctx, inicio + larg + vao + rCarinha, y + s(6.5), rCarinha)
+  } else {
+    textoComEspacamento(ctx, rotulo, cx, y, s(1), 'center')
+  }
   y += s(16) + s(4)
   ctx.fillStyle = COR_TEXTO
   ctx.font = fonte(700, 16)
@@ -423,19 +470,20 @@ export function desenharCartao(ctx: Ctx, dados: DadosCartaoAviso, imagens: Image
     const xIni = (W - totalW) / 2
     const cxAus = xIni + largColuna / 2
     const cxSub = xIni + largColuna + gap + largSeta + gap + largColuna / 2
-    const bAus: BlocoPessoa = { rotulo: c.rotuloAusente, nome: c.ausente, corRotulo: COR_SUAVE, diametro: s(92) }
+    const bAus: BlocoPessoa = { rotulo: c.rotuloAusente, nome: c.ausente, corRotulo: COR_SUAVE, diametro: s(92), carinhaTriste: true }
     const bSub: BlocoPessoa = { rotulo: c.rotuloSubstituto ?? '', nome: c.substituto ?? '', corRotulo: COR_VERDE, diametro: s(120) }
     const mAus = medirBlocoPessoa(ctx, bAus, largColuna)
     const mSub = medirBlocoPessoa(ctx, bSub, largColuna)
     const alturaTroca = Math.max(mAus.altura, mSub.altura)
     const topoAus = y + (alturaTroca - mAus.altura) / 2
     const topoSub = y + (alturaTroca - mSub.altura) / 2
-    desenharBlocoPessoa(ctx, cxAus, topoAus, bAus, mAus.linhasNome, imagens.fotoAusente, dados.focoAusente, true, false)
+    // Ausente colorido também (decisão da gestora, 14/12/2026): só menor que o substituto.
+    desenharBlocoPessoa(ctx, cxAus, topoAus, bAus, mAus.linhasNome, imagens.fotoAusente, dados.focoAusente, false, false)
     desenharSeta(ctx, xIni + largColuna + gap, y + alturaTroca / 2 - s(20), largSeta, s(40))
     desenharBlocoPessoa(ctx, cxSub, topoSub, bSub, mSub.linhasNome, imagens.fotoSubstituto, dados.focoSubstituto, false, true)
     y += alturaTroca
   } else {
-    const bAus: BlocoPessoa = { rotulo: c.rotuloAusente, nome: c.ausente, corRotulo: COR_SUAVE, diametro: s(120) }
+    const bAus: BlocoPessoa = { rotulo: c.rotuloAusente, nome: c.ausente, corRotulo: COR_SUAVE, diametro: s(120), carinhaTriste: true }
     const m = medirBlocoPessoa(ctx, bAus, s(200))
     desenharBlocoPessoa(ctx, W / 2, y, bAus, m.linhasNome, imagens.fotoAusente, dados.focoAusente, false, false)
     y += m.altura

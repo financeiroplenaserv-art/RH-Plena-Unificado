@@ -10,6 +10,7 @@ import {
   ofereceAvisoCliente,
   deveOferecerCorrecao,
   registroComunicacaoWhatsApp,
+  registroComunicacaoEnvios,
   escolherModoEnvio,
   ehAparelhoMovel,
   nomeArquivoCartao,
@@ -255,10 +256,55 @@ describe('registroComunicacaoWhatsApp', () => {
       comunicacao_tipo: 'WhatsApp',
       comunicacao_data: '2026-12-12',
       comunicacao_hora: '07:05',
-      comunicacao_detalhes: 'Aviso enviado pelo CORH',
+      comunicacao_detalhes: 'Enviado',
     })
-    expect(registroComunicacaoWhatsApp(agora, 'Whats 7:15').comunicacao_detalhes).toBe('Whats 7:15')
-    expect(registroComunicacaoWhatsApp(agora, '', true).comunicacao_detalhes).toBe('Correção enviada pelo CORH')
+    expect(registroComunicacaoWhatsApp(agora, 'Whats 7:15').comunicacao_detalhes).toBe('Whats 7:15 · Enviado')
+    expect(registroComunicacaoWhatsApp(agora, '', true).comunicacao_detalhes).toBe('Correção enviada')
+  })
+  it('só quem enviou e para quem; substitui o detalhe automático anterior (inclusive os textos antigos)', () => {
+    const agora = new Date(2026, 11, 14, 10, 58)
+    const para = { nome: 'Carla', telefone: '(21) 98765-4321' }
+    expect(registroComunicacaoWhatsApp(agora, null, false, para, 'Ana').comunicacao_detalhes).toBe('Enviado por Ana para Carla')
+    for (const antigo of [
+      'Aviso NÃO enviado — motivo: x — declarado por Ana em 14/12/2026 10:00',
+      'Aviso enviado pelo CORH a Rui — (21) 1',
+      'Conversa aberta no CORH por Bia para Rui — (21) 1',
+      'Enviado por Bia para Rui',
+    ]) {
+      expect(registroComunicacaoWhatsApp(agora, antigo, false, para, 'Ana').comunicacao_detalhes).toBe('Enviado por Ana para Carla')
+    }
+    expect(registroComunicacaoWhatsApp(agora, 'Enviado por Bia para Rui', true, para, 'Ana').comunicacao_detalhes).toBe(
+      'Correção enviada por Ana para Carla',
+    )
+    // Sem nome do destinatário: o telefone; sem quem enviou: só "para".
+    expect(registroComunicacaoWhatsApp(agora, null, false, { nome: '', telefone: '21 99111-2222' }).comunicacao_detalhes).toBe(
+      'Enviado para 21 99111-2222',
+    )
+  })
+})
+
+describe('registroComunicacaoEnvios (envio em sequência)', () => {
+  const agora = new Date(2026, 11, 14, 11, 0)
+  const carla = { nome: 'Carla', telefone: '(21) 98765-4321', hora: '10:58' }
+  const rui = { nome: 'Rui', telefone: '(21) 97777-0000', hora: '11:00' }
+  it('com 1 envio, sem hora no detalhe (ela já está na hora da comunicação)', () => {
+    const r = registroComunicacaoEnvios(agora, null, false, [carla], 'Ana')
+    expect(r.comunicacao_detalhes).toBe('Enviado por Ana para Carla')
+    expect(r.comunicacao_hora).toBe('11:00')
+  })
+  it('com vários, acumula todos com a hora de cada um', () => {
+    const r = registroComunicacaoEnvios(agora, null, false, [carla, rui], 'Ana')
+    expect(r.comunicacao_detalhes).toBe('Enviado por Ana para Carla às 10:58, Rui às 11:00')
+    expect(r.comunicacao_data).toBe('2026-12-14')
+    expect(r.comunicacao_hora).toBe('11:00')
+  })
+  it('correção, detalhe manual mantido e automático anterior substituído', () => {
+    expect(registroComunicacaoEnvios(agora, 'Enviado por Ana para Carla', true, [carla, rui], 'Ana').comunicacao_detalhes).toBe(
+      'Correção enviada por Ana para Carla às 10:58, Rui às 11:00',
+    )
+    expect(registroComunicacaoEnvios(agora, 'Whats 7:15', false, [carla, rui], 'Ana').comunicacao_detalhes).toBe(
+      'Whats 7:15 · Enviado por Ana para Carla às 10:58, Rui às 11:00',
+    )
   })
 })
 

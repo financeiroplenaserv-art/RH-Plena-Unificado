@@ -444,17 +444,85 @@ export function registroComunicacaoWhatsApp(
   agora: Date,
   detalhesAtuais: string | null | undefined,
   correcao = false,
+  destinatario?: { nome?: string | null; telefone?: string | null },
+  usuarioNome = '',
 ): RegistroComunicacao {
-  const p = (n: number) => String(n).padStart(2, '0')
-  const data = `${agora.getFullYear()}-${p(agora.getMonth() + 1)}-${p(agora.getDate())}`
-  const hora = `${p(agora.getHours())}:${p(agora.getMinutes())}`
-  const detalhes = (detalhesAtuais ?? '').trim()
+  const para = quem(destinatario)
+  const automatico = `${inicioAutomatico(correcao, usuarioNome)}${para ? ` para ${para}` : ''}`
+  return montarRegistroWhatsApp(agora, detalhesAtuais, automatico)
+}
+
+/**
+ * Início do detalhe automático (decisão da gestora, 14/12/2026): só quem enviou
+ * e para quem — "Enviado por Ana para Carla". O registro é gravado ao abrir a
+ * conversa e quem enviou responde por ele ("Não consegui enviar" desfaz).
+ * Certeza de entrega só com a API oficial do WhatsApp.
+ */
+function inicioAutomatico(correcao: boolean, usuarioNome: string): string {
+  const por = usuarioNome.trim() ? ` por ${usuarioNome.trim()}` : ''
+  return correcao ? `Correção enviada${por}` : `Enviado${por}`
+}
+
+/** Nome do destinatário (sem nome: o telefone). */
+function quem(d?: { nome?: string | null; telefone?: string | null }): string {
+  return (d?.nome ?? '').trim() || (d?.telefone ?? '').trim()
+}
+
+function dois(n: number): string {
+  return String(n).padStart(2, '0')
+}
+
+/** 'HH:MM' de um Date de agoraBrasil() (componentes locais = Brasília). */
+export function horaHHMM(agora: Date): string {
+  return `${dois(agora.getHours())}:${dois(agora.getMinutes())}`
+}
+
+function montarRegistroWhatsApp(agora: Date, detalhesAtuais: string | null | undefined, automatico: string): RegistroComunicacao {
+  const data = `${agora.getFullYear()}-${dois(agora.getMonth() + 1)}-${dois(agora.getDate())}`
+  // Detalhes escritos à mão são mantidos (o automático vem depois); os
+  // gerados pelo CORH (envio ou "não enviado" anterior) são substituídos.
+  const atuais = (detalhesAtuais ?? '').trim()
+  const manual = ehDetalheAutomatico(atuais) ? '' : atuais
   return {
     comunicacao_tipo: 'WhatsApp',
     comunicacao_data: data,
-    comunicacao_hora: hora,
-    comunicacao_detalhes: detalhes || (correcao ? 'Correção enviada pelo CORH' : 'Aviso enviado pelo CORH'),
+    comunicacao_hora: horaHHMM(agora),
+    comunicacao_detalhes: manual ? `${manual} · ${automatico}` : automatico,
   }
+}
+
+/** Um envio já feito nesta sessão (envio em sequência — decisão de 14/12/2026). */
+export interface EnvioAviso {
+  nome?: string | null
+  telefone?: string | null
+  /** 'HH:MM' (Brasília) do envio. */
+  hora: string
+}
+
+/**
+ * Registro de VÁRIOS envios (um por pessoa). Com 1 envio o texto é o de sempre
+ * ("Enviado por Ana para Carla", a hora já está em
+ * comunicacao_hora); com 2 ou mais, cada pessoa leva a hora:
+ * "Enviado por Ana para Carla às 10:58, Rui às 11:00".
+ * comunicacao_data/hora = a de `agora` (o envio mais recente).
+ */
+export function registroComunicacaoEnvios(
+  agora: Date,
+  detalhesAtuais: string | null | undefined,
+  correcao: boolean,
+  envios: EnvioAviso[],
+  usuarioNome = '',
+): RegistroComunicacao {
+  if (envios.length <= 1) return registroComunicacaoWhatsApp(agora, detalhesAtuais, correcao, envios[0], usuarioNome)
+  const lista = envios.map(e => `${quem(e) || 'sem nome'} às ${e.hora}`).join(', ')
+  const automatico = `${inicioAutomatico(correcao, usuarioNome)} para ${lista}`
+  return montarRegistroWhatsApp(agora, detalhesAtuais, automatico)
+}
+
+/** Detalhe gravado pelo próprio CORH (envio, correção ou "não enviado") — pode ser sobrescrito. */
+export function ehDetalheAutomatico(detalhes: string): boolean {
+  // Inclui os textos antigos (até 14/12/2026: "Aviso enviado pelo CORH").
+  return /^(Enviado (por|para) |Correção enviada( por| para|$)|Conversa aberta no CORH|Correção: conversa aberta no CORH|Aviso enviado pelo CORH|Correção enviada pelo CORH|Aviso NÃO enviado)/.test(detalhes)
 }
 
 // ---------------------------------------------------------------
