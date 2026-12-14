@@ -6,7 +6,7 @@ import { totalizarColaboradorLote } from '@/lib/vt/loteCarga'
 import { ajustesDosExtrasMensais, cargasDoLoteConfirmado } from '@/lib/vt/pontesLote'
 import { montarWorkbookLote } from '@/lib/vt/excelLote'
 import { atualizarConteudoHashLote } from '@/lib/vt/loteConteudo'
-import { centavosParaCampo, validarExtraMensal } from '@/lib/vt/extraMensal'
+import { centavosParaCampo, extrasDaParte, validarExtraMensal } from '@/lib/vt/extraMensal'
 import { calcularConteudoHashLote } from '@/lib/vt/loteConteudo'
 import { dividirJaeRiocard } from '@/lib/vt/divisaoJae'
 
@@ -50,6 +50,22 @@ describe('validarExtraMensal', () => {
     // Teto da gestora (22/11/2026): R$ 500,00
     expect(validarExtraMensal('500,00', 'x')).toMatchObject({ ok: true })
     expect(validarExtraMensal('500,01', 'x')).toMatchObject({ ok: false })
+  })
+})
+
+describe('extrasDaParte (migration 188)', () => {
+  const extras = [
+    { id: 'a', parte: 1 },
+    { id: 'b' }, // sem coluna parte (antes da 188) = 1ª parte
+    { id: 'c', parte: null },
+    { id: 'd', parte: 2 },
+  ]
+  it('1ª parte inclui os extras sem parte informada', () => {
+    expect(extrasDaParte(extras, 1).map((e) => e.id)).toEqual(['a', 'b', 'c'])
+  })
+  it('2ª parte leva só os lançados nela', () => {
+    expect(extrasDaParte(extras, 2).map((e) => e.id)).toEqual(['d'])
+    expect(extrasDaParte(extras, 3)).toEqual([])
   })
 })
 

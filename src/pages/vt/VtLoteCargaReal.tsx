@@ -23,7 +23,7 @@ import { supabase } from '@/lib/supabase'
 import { competenciaAnterior } from '@/lib/vt/fechamento'
 import { ajustesDoFechamentoAnterior, ajustesDosExtrasMensais, cargasDoLoteConfirmado, type FechamentoParaAjuste } from '@/lib/vt/pontesLote'
 import { useVtExtrasMensais } from '@/hooks/useVtExtrasMensais'
-import { centavosParaCampo, validarExtraMensal } from '@/lib/vt/extraMensal'
+import { centavosParaCampo, extrasDaParte, validarExtraMensal } from '@/lib/vt/extraMensal'
 import { useVtExclusoesCarga } from '@/hooks/useVtExclusoesCarga'
 import { removerExcluidosDaCarga, validarExclusaoCarga } from '@/lib/vt/exclusaoCarga'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -386,7 +386,9 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       const prontos = new Set(selecao.colaboradorIds)
       const ajustesAnteriores = [
         ...ajustesFechamento,
-        ...(alvo.parte > 1 ? [] : ajustesDosExtrasMensais(extrasDoMes.filter((e) => prontos.has(e.colaborador_id)), new Date().toISOString())),
+        // Extra do mês: cada parte leva só os extras lançados NELA (migration 188). O ajuste do
+        // fechamento continua só na 1ª parte.
+        ...ajustesDosExtrasMensais(extrasDaParte(extrasDoMes, alvo.parte).filter((e) => prontos.has(e.colaborador_id)), new Date().toISOString()),
       ]
       const conteudoHash = await sha256Hex(jsonCanonico({
         competencia,
@@ -460,6 +462,10 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
   }
 
   const lancamentoTravado = lote?.status === 'confirmado'
+  // Parte do mês em tela: o extra lançado aqui entra só nela (migration 188).
+  const parteEmFoco = lote ? parteDoLote(lote) : 1
+  const extrasEmFoco = extrasDaParte(extrasMes.extras, parteEmFoco)
+  const faltaMigrationParte = parteEmFoco > 1 && !extrasMes.colunaParte
 
   // Salvamento automático do rascunho NO BANCO (28/11/2026): importar o relatório não pode deixar o
   // cálculo só na tela de quem importou. Dispara (a) a cada importação/recálculo (importacaoSeq) e
@@ -531,7 +537,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
       setExtraMensagem({ ok: false, texto: validado.erro })
       return
     }
-    await aplicarExtra(() => extrasMes.salvar(extraPessoa, validado.extra.valorCentavos, validado.extra.motivo, extraCartao), 'Extra gravado.')
+    await aplicarExtra(() => extrasMes.salvar(extraPessoa, validado.extra.valorCentavos, validado.extra.motivo, extraCartao, parteEmFoco), 'Extra gravado.')
     setExtraPessoa('')
     setExtraValor('')
     setExtraMotivo('')
@@ -774,7 +780,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             {!partesAusente && proxima && podeGerenciar && (
               <div className="space-y-2 border-t border-border pt-2">
                 <p className="text-[12px] text-muted-foreground">
-                  A parte confirmada vai até {proxima.ultimoDiaCoberto.split('-').reverse().join('/')}. A {proxima.parte}ª parte é um lote separado com os dias seguintes; o ajuste do fechamento e o extra do mês NÃO se repetem nela. Importe antes o relatório "Gestão de escalas" com esses dias.
+                  A parte confirmada vai até {proxima.ultimoDiaCoberto.split('-').reverse().join('/')}. A {proxima.parte}ª parte é um lote separado com os dias seguintes; o ajuste do fechamento NÃO se repete nela e o extra do mês da parte anterior também não (se precisar, lance um extra nesta parte). Importe antes o relatório "Gestão de escalas" com esses dias.
                 </p>
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="text-[12px] font-medium" htmlFor="inicio-nova-parte">
@@ -802,7 +808,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             <p className="font-semibold">{competencia} — {rotuloParte(lote)}</p>
             <p className="mt-1">
               {partes.some((p) => parteDoLote(p) < parteDoLote(lote) && p.status === 'confirmado')
-                ? 'A parte anterior já está confirmada. Esta carga tem só os dias seguintes, sem o ajuste do fechamento nem o extra do mês.'
+                ? 'A parte anterior já está confirmada. Esta carga tem só os dias seguintes, sem o ajuste do fechamento e só com os extras lançados nesta parte.'
                 : 'Esta carga tem só os dias seguintes à parte anterior.'}
             </p>
           </div>
@@ -973,7 +979,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           <div>
             <p className="text-[13px] font-semibold">Extra no mês (R$)</p>
             <p className="text-[12px] text-muted-foreground">
-              Valor TOTAL do mês (não por dia), com motivo, só para {competencia}. No mês seguinte começa vazio. Não é descontado nem creditado pelo Fechamento. {extrasMes.colunaCartao ? 'Escolha onde é carregado: Riocard (padrão) ou Jaé (deslocamentos entre contratos durante o dia).' : ''}
+              Valor TOTAL (não por dia), com motivo, só para {competencia}{parteEmFoco > 1 ? ` — ${parteEmFoco}ª parte (entra só nesta parte)` : ''}. No mês seguinte começa vazio. Não é descontado nem creditado pelo Fechamento. {extrasMes.colunaCartao ? 'Escolha onde é carregado: Riocard (padrão) ou Jaé (deslocamentos entre contratos durante o dia).' : ''}
             </p>
           </div>
           {extrasMes.ausente && (
@@ -984,9 +990,14 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
           {extrasMes.erroLeitura && (
             <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-800">{extrasMes.erroLeitura}</div>
           )}
-          {!extrasMes.ausente && extrasMes.extras.length > 0 && (
+          {!extrasMes.ausente && faltaMigrationParte && (
+            <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
+              Falta aplicar a migration 188 para lançar extra nesta parte do mês. O resto da Carga funciona normalmente.
+            </div>
+          )}
+          {!extrasMes.ausente && extrasEmFoco.length > 0 && (
             <ul className="space-y-1 text-[13px]">
-              {extrasMes.extras.map((e) => {
+              {extrasEmFoco.map((e) => {
                 const noLote = !lote || lote.totaisPorColaborador.some((t) => t.colaboradorId === e.colaborador_id)
                 return (
                   <li key={e.id} className="flex flex-wrap items-center gap-2">
@@ -1009,7 +1020,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
               })}
             </ul>
           )}
-          {podeGerenciar && !extrasMes.ausente && !lancamentoTravado && (
+          {podeGerenciar && !extrasMes.ausente && !lancamentoTravado && !faltaMigrationParte && (
             <div className={`grid gap-2 ${extrasMes.colunaCartao ? 'md:grid-cols-[2fr_1fr_1fr_3fr_auto]' : 'md:grid-cols-[2fr_1fr_3fr_auto]'}`}>
               <select
                 aria-label="Pessoa do extra"
@@ -1054,7 +1065,7 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
             </div>
           )}
           {lancamentoTravado && (
-            <p className="text-[12px] text-muted-foreground">Lote confirmado: o extra não pode mais ser alterado nesta competência.</p>
+            <p className="text-[12px] text-muted-foreground">Lote confirmado: o extra não pode mais ser alterado nesta parte.</p>
           )}
           {extraMensagem && (
             <p role={extraMensagem.ok ? 'status' : 'alert'} className={`text-[13px] ${extraMensagem.ok ? 'text-emerald-800' : 'text-red-800'}`}>{extraMensagem.texto}</p>

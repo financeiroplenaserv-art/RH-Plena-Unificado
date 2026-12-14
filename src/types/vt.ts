@@ -160,6 +160,8 @@ export interface VtExtraMensal {
   motivo: string
   /** Onde o extra é carregado (migration 182). Ausente = Riocard. */
   cartao?: 'riocard' | 'jae'
+  /** Parte do mês em que o extra entra (migration 188). Ausente = 1ª parte. */
+  parte?: number
   criado_por: string | null
   criado_em: string
   atualizado_por: string | null

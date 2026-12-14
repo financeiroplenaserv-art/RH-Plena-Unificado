@@ -30,6 +30,14 @@ export function validarExtraMensal(valorTexto: string, motivoTexto: string): Res
   return { ok: true, extra: { valorCentavos, motivo } }
 }
 
+/**
+ * Extras de UMA parte do mês (migration 188, 14/12/2026: a gestora pode lançar extra também na 2ª
+ * parte). Extra sem `parte` (antes da 188) é da 1ª parte.
+ */
+export function extrasDaParte<T extends { parte?: number | null }>(extras: readonly T[], parte: number): T[] {
+  return extras.filter((e) => (e.parte ?? 1) === parte)
+}
+
 /** Centavos → texto editável "15,00" (sem símbolo de moeda). */
 export function centavosParaCampo(centavos: number): string {
   return (centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
