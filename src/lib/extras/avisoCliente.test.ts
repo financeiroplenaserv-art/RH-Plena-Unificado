@@ -106,6 +106,16 @@ describe('nomes e datas do comunicado', () => {
 })
 
 describe('montarComunicado', () => {
+  it('texto neutro: nunca "colaborador"/"colaboradora" (o cadastro não guarda gênero)', () => {
+    for (const dataOcorrencia of ['2026-12-12', '2026-12-10', '2026-12-20']) {
+      for (const substituto of ['Lyvia Dutra', 'SEM NOME']) {
+        const c = montarComunicado({ dataOcorrencia, hoje: '2026-12-12', ausente: 'Erica Almeida', substituto, posto: 'ADM PLENA', setor: 'Limpeza' })
+        const tudo = c.paragrafos.flat().map(t => t.texto).join(' ').toLowerCase()
+        expect(tudo).not.toMatch(/colaborador/)
+      }
+    }
+  })
+
   const dados = { dataOcorrencia: '2026-12-12', hoje: '2026-12-12', ausente: 'LUIZ FERNANDO DA SILVA', substituto: 'CARLOS EDUARDO SOUZA', posto: 'ABAETÉ', setor: 'Limpeza' }
 
   it('hoje com substituto', () => {
@@ -115,7 +125,7 @@ describe('montarComunicado', () => {
     expect(c.rotuloAusente).toBe('Ausente hoje')
     expect(c.rotuloSubstituto).toBe('Quem cobre hoje')
     expect(texto(c.paragrafos)).toEqual([
-      'Informamos que o colaborador **Luiz Fernando** precisou se ausentar hoje por motivo particular.',
+      'Informamos que **Luiz Fernando**, da equipe do posto, precisou se ausentar hoje por motivo particular.',
       'Para assegurar a continuidade do atendimento, a Plena designou **Carlos Eduardo**, profissional da nossa equipe, que seguirá a rotina do posto com o mesmo padrão de qualidade.',
     ])
     expect(c.ficha).toEqual([{ rotulo: 'Posto', valor: 'ABAETÉ' }, { rotulo: 'Setor', valor: 'Limpeza' }])
@@ -129,7 +139,7 @@ describe('montarComunicado', () => {
     expect(c.rotuloAusente).toBe('Ausente no dia')
     expect(c.rotuloSubstituto).toBe('Quem vai cobrir')
     expect(texto(c.paragrafos)[0]).toBe(
-      'Informamos com antecedência que o colaborador **Luiz Fernando** precisará se ausentar no dia 15/12 por motivo particular.',
+      'Informamos com antecedência que **Luiz Fernando**, da equipe do posto, precisará se ausentar no dia 15/12 por motivo particular.',
     )
     expect(texto(c.paragrafos)[1]).toContain('a Plena já designou **Carlos Eduardo**,')
   })
@@ -140,7 +150,7 @@ describe('montarComunicado', () => {
     expect(c.rotuloData).toBe('Dia 10/12/2026')
     expect(c.rotuloAusente).toBe('Ausente em 10/12')
     expect(c.rotuloSubstituto).toBe('Quem cobriu')
-    expect(texto(c.paragrafos)[0]).toBe('Informamos que o colaborador **Luiz Fernando** precisou se ausentar em 10/12 por motivo particular.')
+    expect(texto(c.paragrafos)[0]).toBe('Informamos que **Luiz Fernando**, da equipe do posto, precisou se ausentar em 10/12 por motivo particular.')
     expect(texto(c.paragrafos)[1]).toContain('a Plena designou **Carlos Eduardo**,')
   })
 
@@ -187,7 +197,7 @@ describe('montarMensagemAviso', () => {
         '',
         'Bom dia, Prezado(a) Carla!',
         '',
-        'Informamos que o colaborador *João Silva* precisou se ausentar hoje por motivo particular.',
+        'Informamos que *João Silva*, da equipe do posto, precisou se ausentar hoje por motivo particular.',
         '',
         'Para assegurar a continuidade do atendimento, a Plena designou *Pedro Souza*, profissional da nossa equipe, que seguirá a rotina do posto com o mesmo padrão de qualidade.',
         '',

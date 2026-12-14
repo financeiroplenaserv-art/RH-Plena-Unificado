@@ -309,17 +309,19 @@ export function montarComunicado(d: DadosComunicado): Comunicado {
   const substituto = comSub ? nomeCurtoPessoa(d.substituto) || (d.substituto ?? '').trim() : null
   const dm = diaMes(d.dataOcorrencia)
 
+  // Texto neutro: o cadastro não guarda gênero (decisão da gestora, 14/12/2026 —
+  // nunca "o colaborador"/"a colaboradora" por palpite do nome).
   const p1: TrechoTexto[] =
     tempo === 'futuro'
       ? [
-          { texto: 'Informamos com antecedência que o colaborador ' },
+          { texto: 'Informamos com antecedência que ' },
           { texto: ausente, negrito: true },
-          { texto: ` precisará se ausentar no dia ${dm} por motivo particular.` },
+          { texto: `, da equipe do posto, precisará se ausentar no dia ${dm} por motivo particular.` },
         ]
       : [
-          { texto: 'Informamos que o colaborador ' },
+          { texto: 'Informamos que ' },
           { texto: ausente, negrito: true },
-          { texto: tempo === 'hoje' ? ' precisou se ausentar hoje por motivo particular.' : ` precisou se ausentar em ${dm} por motivo particular.` },
+          { texto: tempo === 'hoje' ? ', da equipe do posto, precisou se ausentar hoje por motivo particular.' : `, da equipe do posto, precisou se ausentar em ${dm} por motivo particular.` },
         ]
   const p2: TrechoTexto[] = substituto
     ? [

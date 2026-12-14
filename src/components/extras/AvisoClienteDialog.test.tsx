@@ -75,7 +75,7 @@ describe('AvisoClienteDialog', () => {
     expect(await screen.findByText('Não foi possível gerar o cartão: vai o texto completo.')).toBeInTheDocument()
     expect(previa()).toContain('Prezado(a) Carla!')
     expect(previa()).toContain('*Comunicado de substituição*')
-    expect(previa()).toContain('o colaborador *João Silva* precisou se ausentar em 02/01 por motivo particular.')
+    expect(previa()).toContain('*João Silva*, da equipe do posto, precisou se ausentar em 02/01 por motivo particular.')
     expect(previa()).toContain('a Plena designou *Pedro Souza*')
     expect(previa()).toContain('*Posto:* ABAETÉ')
     expect(previa()).not.toContain('Atestado')
