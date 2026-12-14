@@ -1,5 +1,9 @@
 # Aviso ao cliente quando há falta/substituição em Extras — PLANO (09/12/2026)
 
+> **ESTADO ATUAL (14/12/2026, fim do dia): PUBLICADO EM PRODUÇÃO** (commit `3248f64`, bundle `index-XcBJ-qix.js`). Leia **`docs/HANDOFF_14-12-2026_AVISO_CLIENTE.md`** — lá está como funciona, todas as decisões, arquivos e pendências (principal: API oficial do WhatsApp, que a gestora quer para ter certeza do envio). As notas abaixo são o HISTÓRICO das decisões, na ordem em que surgiram; onde divergirem, vale o handoff (ex.: o registro deixou de ser no "Concluir" e passou a ser ao abrir a conversa; o ausente deixou de ser preto e branco; o texto do registro é "Enviado por X para Y").
+
+## Histórico das decisões
+
 > **14/12/2026 (tarde) — meio-termo aprovado:** o registro é gravado ao ABRIR a conversa, com o texto "Enviado por <quem enviou> para <destinatário>" (o CORH não sabe se a mensagem foi enviada; quem enviou responde pelo registro); botão "Não consegui enviar" por pessoa (sem ninguém → declaração obrigatória). Foto do ausente colorida + carinha triste; envio em sequência para várias pessoas. **Certeza de envio/entrega/leitura só com a API oficial do WhatsApp — a gestora quer certeza; próximo passo possível: cadastro na Meta.**
 
 **Envio em sequência (decisão 14/12/2026):** a janela aceita VÁRIOS destinatários — caixas para contato principal (marcado) e 2º contato, mais "Adicionar outra pessoa" (nome+telefone, só para o envio). Envia-se um por vez (botão "para Carla (1 de 3)", depois "Enviar para o próximo: Rui (2 de 3)"), com saudação personalizada e o mesmo cartão; cada envio é anotado na hora e o registro no extra acumula todos os enviados (`registroComunicacaoEnvios` em `src/lib/extras/avisoCliente.ts`). Com 1 destinatário nada muda. Parar no meio é livre depois do 1º envio anotado. Sem migration.
