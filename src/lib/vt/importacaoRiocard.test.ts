@@ -66,6 +66,20 @@ describe('extrairRiocard', () => {
     expect(r.linhas[3].compra).toBe('Habilitado')
   })
 
+  it('lê CPF e status quando as colunas estão mais à esquerda (PDF da Tech, 15/12/2026)', () => {
+    const r = extrairRiocard([{
+      numero: 1,
+      itens: [
+        i(48, 604, '0016'), i(107, 604, 'ABEL TESTE'), i(282.6, 604, '142.048.557-17'), i(352.4, 604, 'Ativo'), i(384, 604, '01.04.12837842-5'), i(460, 604, 'Ativado'),
+        i(48, 587, '0003'), i(129, 587, 'BIA TESTE'), i(282.6, 587, '999.785.047-53'), i(349.2, 587, 'Inativo'), i(460, 587, 'Desativado'),
+      ],
+    }])
+    expect(r.linhas.map((l) => [l.matricula, l.nome, l.cpf, l.status])).toEqual([
+      ['0016', 'ABEL TESTE', '14204855717', 'Ativo'],
+      ['0003', 'BIA TESTE', '99978504753', 'Inativo'],
+    ])
+  })
+
   it('normalizarSituacaoBU', () => {
     expect(normalizarSituacaoBU('Solicitada Ativação')).toBe('Ativação Solicitada')
     expect(normalizarSituacaoBU('Suspenso   Setrans')).toBe('Suspenso Setrans')

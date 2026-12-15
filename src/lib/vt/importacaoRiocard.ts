@@ -87,9 +87,14 @@ export function extrairRiocard(paginas: PaginaPDF[]): RelatorioRiocard {
       const g = grupos.get(idx) ?? []
       const col = (min: number, max: number) =>
         g.filter((i) => i.x >= min && i.x < max).sort((p, q) => q.y - p.y || p.x - q.x)
-      const nome = col(80, 285).map((i) => i.texto.trim()).join(' ')
-      const cpfTxt = col(285, 350).map((i) => i.texto.trim()).join('')
-      const status = col(350, 380).map((i) => i.texto.trim()).join(' ')
+      // CPF e status saem pelo FORMATO, não pela posição: a largura das colunas muda de uma
+      // conta para outra (no PDF da Tech o CPF começa em x≈282; no da EA, em x≈289).
+      const esquerda = col(80, 380)
+      const itemCpf = esquerda.find((i) => /^\d{3}\.\d{3}\.\d{3}-\d{2}$/.test(i.texto.trim()))
+      const itemStatus = esquerda.find((i) => /^(Ativo|Inativo)$/i.test(i.texto.trim()))
+      const nome = esquerda.filter((i) => i !== itemCpf && i !== itemStatus).map((i) => i.texto.trim()).join(' ')
+      const cpfTxt = itemCpf?.texto.trim() ?? ''
+      const status = itemStatus?.texto.trim() ?? ''
       const cartao = col(380, 445).map((i) => i.texto.trim()).join('')
       const bu = normalizarSituacaoBU(col(445, 500).map((i) => i.texto.trim()).join(' '))
       const compra = col(500, 9999).map((i) => i.texto.trim()).join(' ')
