@@ -56,13 +56,17 @@ export class RepositorioLoteCargaSupabase implements RepositorioSubstituicaoLote
 
   /**
    * Último lote da competência. Sem `parte`: o da parte mais alta (carga em partes — migration 181);
-   * com `parte`: o dessa parte. Sem a migration 181 a coluna não existe: cai para a leitura antiga.
+   * com `parte`: o dessa parte. Dentro da parte vale o CONFIRMADO (senão o rascunho mais novo) e nunca
+   * o substituído: o lote de uma retificação recomeça na versão 1, então escolher pela versão traria
+   * de volta o lote antigo ('confirmado' < 'rascunho' na ordem de status).
+   * Sem a migration 181 a coluna não existe: cai para a leitura antiga.
    */
   async obterUltimoPorCompetencia(competencia: string, parte?: number): Promise<LoteCargaVT | null> {
-    let consulta = supabase.from('vt_carga_lotes').select('*').eq('competencia', competencia)
+    let consulta = supabase.from('vt_carga_lotes').select('*').eq('competencia', competencia).neq('status', 'substituido')
     if (parte != null) consulta = consulta.eq('parte', parte)
     const { data, error } = await consulta
       .order('parte', { ascending: false })
+      .order('status', { ascending: true })
       .order('versao_conteudo', { ascending: false })
       .order('created_at', { ascending: false })
       .limit(1)
@@ -72,6 +76,8 @@ export class RepositorioLoteCargaSupabase implements RepositorioSubstituicaoLote
         .from('vt_carga_lotes')
         .select('*')
         .eq('competencia', competencia)
+        .neq('status', 'substituido')
+        .order('status', { ascending: true })
         .order('versao_conteudo', { ascending: false })
         .order('created_at', { ascending: false })
         .limit(1)
@@ -92,7 +98,9 @@ export class RepositorioLoteCargaSupabase implements RepositorioSubstituicaoLote
       .from('vt_carga_lotes')
       .select('*')
       .eq('competencia', competencia)
+      .neq('status', 'substituido')
       .order('parte', { ascending: true })
+      .order('status', { ascending: true })
       .order('versao_conteudo', { ascending: false })
       .order('created_at', { ascending: false })
     if (error) {

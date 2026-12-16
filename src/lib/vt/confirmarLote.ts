@@ -30,6 +30,12 @@ function clonar<T>(valor: T): T {
   return structuredClone(valor)
 }
 
+/** Lote que vale numa parte do mês: confirmado antes de rascunho; depois a versão mais nova. */
+function preferirLote(a: LoteCargaVT, b: LoteCargaVT): number {
+  const peso = (l: LoteCargaVT) => (l.status === 'confirmado' ? 0 : 1)
+  return peso(a) - peso(b) || b.versaoConteudo - a.versaoConteudo || b.id.localeCompare(a.id)
+}
+
 export class RepositorioLoteCargaEmMemoria {
   private readonly lotes = new Map<string, LoteCargaVT>()
 
@@ -45,8 +51,8 @@ export class RepositorioLoteCargaEmMemoria {
   async obterUltimoPorCompetencia(competencia: string, parte?: number): Promise<LoteCargaVT | null> {
     const parteDe = (l: LoteCargaVT) => l.fonte?.parte ?? 1
     const lote = [...this.lotes.values()]
-      .filter((item) => item.competencia === competencia && (parte == null || parteDe(item) === parte))
-      .sort((a, b) => parteDe(b) - parteDe(a) || b.versaoConteudo - a.versaoConteudo || b.id.localeCompare(a.id))[0]
+      .filter((item) => item.competencia === competencia && item.status !== 'substituido' && (parte == null || parteDe(item) === parte))
+      .sort((a, b) => parteDe(b) - parteDe(a) || preferirLote(a, b))[0]
     return lote ? clonar(lote) : null
   }
 
@@ -54,9 +60,9 @@ export class RepositorioLoteCargaEmMemoria {
   async listarPartes(competencia: string): Promise<{ partes: LoteCargaVT[]; ausente: boolean }> {
     const parteDe = (l: LoteCargaVT) => l.fonte?.parte ?? 1
     const porParte = new Map<number, LoteCargaVT>()
-    for (const l of [...this.lotes.values()].filter((x) => x.competencia === competencia)) {
+    for (const l of [...this.lotes.values()].filter((x) => x.competencia === competencia && x.status !== 'substituido')) {
       const atual = porParte.get(parteDe(l))
-      if (!atual || l.versaoConteudo > atual.versaoConteudo) porParte.set(parteDe(l), l)
+      if (!atual || preferirLote(l, atual) < 0) porParte.set(parteDe(l), l)
     }
     const partes = [...porParte.entries()].sort((a, b) => a[0] - b[0]).map(([, l]) => clonar(l))
     return { partes, ausente: false }

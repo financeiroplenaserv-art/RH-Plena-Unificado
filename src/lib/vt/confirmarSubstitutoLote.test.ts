@@ -110,6 +110,19 @@ describe('substituição de lote com aprovações', () => {
     expect((await repositorio.obter('novo'))?.status).toBe('confirmado')
   })
 
+  it('retificação (versão 1) vale sobre o lote antigo de versão maior, que some da parte', async () => {
+    const { repositorio, novo, aprovacoes } = await cenario()
+    const antigo = { ...(await repositorio.obter('anterior'))!, versaoConteudo: 13 }
+    const aberto = new RepositorioLoteCargaEmMemoria([antigo, novo])
+    // Com a retificação ainda em rascunho, vale o confirmado.
+    expect((await aberto.obterUltimoPorCompetencia(antigo.competencia))?.id).toBe('anterior')
+
+    await confirmarSubstitutoLoteCarga(aberto, { ...entrada, versaoEsperadaAnterior: 13, aprovacoes })
+
+    expect((await aberto.obterUltimoPorCompetencia(antigo.competencia))?.id).toBe('novo')
+    expect((await aberto.listarPartes(antigo.competencia)).partes.map((p) => p.id)).toEqual(['novo'])
+  })
+
   it('confirmação comum não contorna as aprovações da substituição', async () => {
     const { repositorio } = await cenario()
 
