@@ -113,9 +113,15 @@ vi.mock('@/lib/vt/escalaDiasRepositorio', () => ({
   }),
   lerEscalaDias: vi.fn(async () => ({ situacao: 'vazia' })),
 }))
+// Lotes que já estavam no banco quando a tela abriu.
+const lotesNoBanco = vi.hoisted(() => ({ lista: [] as unknown[] }))
 vi.mock('@/lib/vt/repositorioLoteSupabase', async () => {
   const { RepositorioLoteCargaEmMemoria } = await import('@/lib/vt/confirmarLote')
-  return { RepositorioLoteCargaSupabase: RepositorioLoteCargaEmMemoria }
+  return {
+    RepositorioLoteCargaSupabase: class extends RepositorioLoteCargaEmMemoria {
+      constructor() { super(lotesNoBanco.lista as never) }
+    },
+  }
 })
 
 const COLABORADORES: VtColaborador[] = [
@@ -397,6 +403,46 @@ describe('vertical real do lote', () => {
       await waitFor(() => expect(screen.queryByTestId('titulo-parte')).not.toBeInTheDocument())
       expect(await screen.findByText('Confirmado')).toBeInTheDocument()
     })
+  })
+
+  it('retificação da 2ª parte: o quadro de aprovação não some depois de recalcular', async () => {
+    lotesNoBanco.lista = [{
+      id: 'lote-antigo', competencia: '2026-12', status: 'confirmado', versaoConteudo: 13, conteudoHash: 'x',
+      versaoCalculo: '4', versaoRegras: {},
+      fonte: { tipo: 'gestao_escalas_flit', nomeArquivo: 'antigo.xlsx', conteudoHash: 'y', importadoEm: '2026-12-14T10:00:00Z', parte: 2, aPartirDe: '2026-12-16' },
+      linhas: [], totaisPorColaborador: [], pendencias: [], necessidadeCentavos: 0, ajusteCentavos: 0, valorCentavos: 0,
+      confirmacao: { versaoConteudo: 13, conteudoHash: 'x', confirmadaPor: 'u', confirmadaEm: '2026-12-14T20:00:00Z' },
+      loteSubstituidoId: null,
+    }]
+    try {
+      render(
+        <VtLoteCargaReal
+          competencia="2026-12"
+          dias={[{ colaboradorId: 'pessoa-1', departamentoId: 'posto-1', data: '2026-12-17', origemDia: 'escala' }]}
+          colaboradores={COLABORADORES}
+          nomeArquivo="novo.xlsx"
+          importadoEm="2026-12-16T10:00:00Z"
+          departamentos={[]}
+          usuarioId="usuario-1"
+          podeGerenciar
+        />,
+      )
+      const recalcular = await screen.findByRole('button', { name: 'Recalcular para retificação' })
+      await waitFor(() => expect(recalcular).toBeEnabled())
+      fireEvent.click(recalcular)
+      await screen.findByTestId('retificacao-carga')
+      await new Promise((r) => setTimeout(r, 100))
+      expect(screen.getByTestId('retificacao-carga')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: /Aprovar \d+ divergência/ }))
+      const substituir = screen.getByRole('button', { name: 'Confirmar substituição' })
+      await waitFor(() => expect(substituir).toBeEnabled())
+      fireEvent.click(substituir)
+      expect(await screen.findByText('Confirmado')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByTestId('retificacao-carga')).not.toBeInTheDocument())
+      expect(await screen.findByText(/1 dia\(s\)/)).toBeInTheDocument()
+    } finally {
+      lotesNoBanco.lista = []
+    }
   })
 
   it('salva o rascunho no banco sozinho ao importar (importacaoSeq) e avisa quando o relatório é parcial', async () => {

@@ -219,8 +219,17 @@ export function VtLoteCargaReal({ competencia: competenciaImportada, cobertura =
     return () => { ativo = false }
   }, [competenciaImportada, repositorio])
 
+  // Retificação em andamento: calcular a 2ª parte muda `parteVista` e recarregaria o lote CONFIRMADO por
+  // cima do rascunho, sumindo com o quadro de aprovação (16/12/2026).
+  const loteNaTelaRef = useRef<LoteCargaVT | null>(null)
+  useEffect(() => { loteNaTelaRef.current = lote }, [lote])
   useEffect(() => {
     if (!competencia) return
+    const naTela = loteNaTelaRef.current
+    if (
+      naTela?.status === 'rascunho' && naTela.loteSubstituidoId &&
+      naTela.competencia === competencia && parteDoLote(naTela) === parteVista
+    ) return
     let ativo = true
     void carregar(competencia, parteVista ?? undefined).then(() => { if (ativo) setCompetenciaCarregada(competencia) })
     return () => { ativo = false }
