@@ -26,27 +26,83 @@ export function primeiroNomeSobrenome(nome: string): string {
   return sobrenome ? `${partes[0]} ${sobrenome}` : partes[0]
 }
 
+/**
+ * Tratamento escolhido na hora de emitir o documento. O cadastro NÃO guarda
+ * gênero (e nada disso é gravado): 'neutro' é o padrão e nunca erra.
+ */
+export type GeneroTratamento = 'neutro' | 'masculino' | 'feminino'
+
+export const ROTULO_GENERO: Record<GeneroTratamento, string> = {
+  neutro: 'Não informar (texto neutro)',
+  masculino: 'Colaborador (ele)',
+  feminino: 'Colaboradora (ela)',
+}
+
+/** "o nosso colaborador" / "a nossa colaboradora" (neutro = "o nosso colaborador", como sempre foi). */
+export function nossoColaborador(genero: GeneroTratamento = 'neutro'): string {
+  return genero === 'feminino' ? 'a nossa colaboradora' : 'o nosso colaborador'
+}
+
 export interface VariaveisTextoApresentacao {
   funcao: string
   nomeCompleto: string
   cliente: string
+  genero?: GeneroTratamento
 }
 
 /**
  * Texto padrão do corpo do informativo (editável na tela; ** = negrito,
- * parágrafos separados por linha em branco). Sem pronome "Ele/Ela" de propósito:
- * o cadastro não guarda gênero e o informativo não pode errar isso.
+ * parágrafos separados por linha em branco). No modo neutro (padrão) não há
+ * pronome "Ele/Ela": o cadastro não guarda gênero e o informativo não pode
+ * errar isso — "Ele"/"Ela" só aparece quando a pessoa escolhe na hora.
  */
-export function textoPadraoApresentacao({ funcao, nomeCompleto, cliente }: VariaveisTextoApresentacao): string {
+export function textoPadraoApresentacao({
+  funcao,
+  nomeCompleto,
+  cliente,
+  genero = 'neutro',
+}: VariaveisTextoApresentacao): string {
+  const nosso = nossoColaborador(genero)
   const apresentacao = funcao.trim()
-    ? `Apresentamos o nosso colaborador **${funcao.trim()} ${nomeCompleto.trim()}**.`
-    : `Apresentamos o nosso colaborador **${nomeCompleto.trim()}**.`
+    ? `Apresentamos ${nosso} **${funcao.trim()} ${nomeCompleto.trim()}**.`
+    : `Apresentamos ${nosso} **${nomeCompleto.trim()}**.`
   const noCliente = cliente.trim() ? ` no **${cliente.trim()}**` : ''
+  const sujeito = genero === 'feminino' ? 'Ela receberá' : genero === 'masculino' ? 'Ele receberá' : 'Receberá'
   return [
     'Prezado(a) Cliente,',
-    `${apresentacao} Receberá toda a orientação necessária, o acompanhamento e o treinamento da Supervisão e Inspetoria Operacional da Plena para o bom desempenho de suas atividades${noCliente}.`,
+    `${apresentacao} ${sujeito} toda a orientação necessária, o acompanhamento e o treinamento da Supervisão e Inspetoria Operacional da Plena para o bom desempenho de suas atividades${noCliente}.`,
     `Desejamos a **${primeiroNomeSobrenome(nomeCompleto)}** sucesso em seu novo desafio profissional, garantindo assim a qualidade Plena de atendimento e prestação de serviços!`,
   ].join('\n\n')
+}
+
+/** Texto editável → texto simples (sem os ** do negrito), para colar no e-mail. */
+export function textoInformativoSimples(texto: string): string {
+  return texto
+    .split(/\n{2,}/)
+    .map((p) => p.trim().replace(/\*\*([^*]+)\*\*/g, '$1'))
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+/**
+ * Assunto + corpo do e-mail ao cliente (o PDF da carta vai anexado — gerado
+ * pelo "Imprimir / salvar PDF"). Mesmo texto da carta, sem formatação.
+ */
+export function emailApresentacao(args: {
+  texto: string
+  nomeExibicao: string
+  cliente: string
+  genero?: GeneroTratamento
+}): { assunto: string; corpo: string } {
+  const quem = args.genero === 'feminino' ? 'colaboradora' : 'colaborador'
+  const cliente = args.cliente.trim()
+  const assunto = `Apresentação de ${quem}${args.nomeExibicao.trim() ? ` — ${args.nomeExibicao.trim()}` : ''}${cliente ? ` (${cliente})` : ''}`
+  const corpo = [
+    textoInformativoSimples(args.texto),
+    'Segue em anexo o informativo de apresentação.',
+    `Atenciosamente,\nRecursos Humanos — Plena Facilities\n${SLOGAN_PLENA}`,
+  ].join('\n\n')
+  return { assunto, corpo }
 }
 
 /** Texto editável → HTML seguro: escapa tudo, **negrito**, linha em branco = parágrafo. */

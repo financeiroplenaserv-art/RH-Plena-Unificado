@@ -40,6 +40,12 @@ Documento de decisões de negócio validadas com a gestão. As regras aqui devem
 
 ---
 
+## Colaboradores / Documentos de apresentação
+
+- **Documentos da chegada do colaborador (pedido da gestora em 18/12/2026; retomado e validado em 29/12/2026):** a janela **Documentos de apresentação**, acessível pela ficha do colaborador e pelo Quadro de Colaboradores, usa um único preenchimento para gerar: (1) **carta de apresentação ao cliente** em A4, com opção de copiar o texto do e-mail e anexar o PDF; (2) **guia de boas-vindas ao colaborador** em A4, com posto, endereço, data, orientador, escala/horário, telefones e assinatura; (3) **aviso à equipe interna**, com foto e texto para o WhatsApp contendo início, função, nome, posto, substituído e orientação. Nome, função, tratamento, datas e textos podem ser revisados antes de gerar; o tratamento neutro é o padrão e não grava gênero no cadastro. **Nenhum dado do cadastro do colaborador é alterado.** Apenas telefones padrão e o último orientador/inspetor de cada posto são guardados em `configuracoes`, chave `documentos_admissao_config`, sem migration. O seletor também aceita **"Outro inspetor (digitar)"**, com tratamento e telefone opcional, e usa essa pessoa no guia e no aviso. O campo opcional **"Treinamento em horário diferente"** aparece no guia e no aviso somente quando preenchido (decisões da gestora em 29/12/2026). Acesso pela mesma regra do Quadro: quem pode emitir crachá, exceto `dp3`. Lógica em `src/lib/colaboradores/documentosAdmissao.ts`, janela em `src/components/colaboradores/DocumentosApresentacaoDialog.tsx`, com testes de domínio e do fluxo da janela.
+
+---
+
 ## Permissões de Acesso
 
 ### e-Contador / Importação Alterdata

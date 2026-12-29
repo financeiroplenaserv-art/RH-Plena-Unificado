@@ -17,6 +17,8 @@ import { gerarPDFColaborador, gerarPDFOcorrencia } from '@/lib/pdf'
 import { useAuth } from '@/hooks/useAuth'
 import { FotoColaboradorField } from '@/components/ceu/FotoColaboradorField'
 import { FotoColaboradorAvatar } from '@/components/ceu/FotoColaboradorAvatar'
+import { DocumentosApresentacaoDialog } from '@/components/colaboradores/DocumentosApresentacaoDialog'
+import { normalizarFoco } from '@/lib/ceu/quadro'
 import { useFotosColaboradores } from '@/hooks/useFotosColaboradores'
 import { podeEditarColaboradorBasico, podeEmitirCrachaCEU, podeVerCPFCompleto as temPermissaoCPFCompleto, podeCriarOcorrencia, podeCancelarOcorrencia } from '@/lib/permissoes'
 import { formatarCPF, mascararCPF, parseDataLocal } from '@/lib/utils'
@@ -31,6 +33,7 @@ import {
   AlertTriangle,
   Calendar,
   FileText,
+  Megaphone,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Colaborador, Ocorrencia } from '@/types/database'
@@ -49,6 +52,9 @@ export function ColaboradorDetailPage() {
   const podeCriarOc = perfil ? podeCriarOcorrencia(perfil) : false
   const podeEmitirCracha = perfil ? podeEmitirCrachaCEU(perfil) : false
   const podeCancelarOc = perfil ? podeCancelarOcorrencia(perfil) : false
+  // mesma regra do Quadro de colaboradores: quem emite crachá, exceto o dp3
+  const podeDocumentosApresentacao = perfil ? podeEmitirCrachaCEU(perfil) && perfil !== 'dp3' : false
+  const [documentosAberto, setDocumentosAberto] = useState(false)
   const [colaborador, setColaborador] = useState<Colaborador | null>(null)
   const [ocorrencias, setOcorrencias] = useState<Ocorrencia[]>([])
   const [departamentos, setDepartamentos] = useState<DepartamentoFuzzy[]>([])
@@ -62,7 +68,7 @@ export function ColaboradorDetailPage() {
     const [{ data: colab }, { data: departamentosData }] = await Promise.all([
       supabase
         .from('colaboradores')
-        .select('id, matricula, nome_completo, cpf, rg, ctps, pis_pasep, data_admissao, data_demissao, data_nascimento, cargo, departamento, departamento_id, email, telefone, celular, cidade, estado, cep, endereco, status, tipo_contrato, empresa_id, afastamento_motivo, afastamento_data_inicio, afastamento_data_fim, tamanho_camisa, tamanho_calca, tamanho_calcado, foto_path, created_at, updated_at')
+        .select('id, matricula, nome_completo, cpf, rg, ctps, pis_pasep, data_admissao, data_demissao, data_nascimento, cargo, departamento, departamento_id, email, telefone, celular, cidade, estado, cep, endereco, status, tipo_contrato, empresa_id, afastamento_motivo, afastamento_data_inicio, afastamento_data_fim, tamanho_camisa, tamanho_calca, tamanho_calcado, foto_path, foto_foco, cargo_cracha, horario_quadro, created_at, updated_at')
         .eq('id', id!)
         .single(),
       supabase.from('departamentos').select('id, nome, nome_curto, empresa_id, status'),
@@ -139,6 +145,17 @@ export function ColaboradorDetailPage() {
           </div>
         </div>
         <div className="flex gap-2">
+          {podeDocumentosApresentacao && colaborador.status !== 'Inativo' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDocumentosAberto(true)}
+              className="gap-1 text-xs h-8"
+              title="Carta ao cliente, guia do colaborador e aviso à equipe"
+            >
+              <Megaphone className="h-3.5 w-3.5" /> Documentos de apresentação
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -327,6 +344,15 @@ export function ColaboradorDetailPage() {
           </div>
         )}
       </div>
+
+      <DocumentosApresentacaoDialog
+        aberto={documentosAberto}
+        onFechar={() => setDocumentosAberto(false)}
+        colaborador={{ ...colaborador, foto_foco: normalizarFoco(colaborador.foto_foco) }}
+        departamentos={departamentos}
+        abaInicial="guia"
+        podeSalvarPadrao={podeDocumentosApresentacao}
+      />
 
       <Dialog open={!!ocorrenciaParaExcluir} onOpenChange={(open) => !open && setOcorrenciaParaExcluir(null)}>
         <DialogContent className="sm:max-w-sm">

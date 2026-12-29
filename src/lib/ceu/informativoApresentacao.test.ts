@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  emailApresentacao,
+  textoInformativoSimples,
   montarDocumentoInformativo,
   primeiroNomeSobrenome,
   textoInformativoParaHtml,
@@ -111,5 +113,41 @@ describe('montarDocumentoInformativo', () => {
   it('usa a camada de fundo desfocada quando o foco afasta (zoom < 1)', () => {
     const html = montarDocumentoInformativo({ ...base, foco: { zoom: 0.8, px: 50, py: 20 } })
     expect(html).toContain('class="foto fundo"')
+  })
+})
+
+describe('tratamento (gênero escolhido na hora)', () => {
+  const base = { funcao: 'ASG', nomeCompleto: 'Maria Patrícia dos Santos Rezende', cliente: 'Great Place' }
+
+  it('neutro continua sem pronome (padrão)', () => {
+    const texto = textoPadraoApresentacao(base)
+    expect(texto).toContain('Apresentamos o nosso colaborador **ASG Maria Patrícia dos Santos Rezende**.')
+    expect(texto).toContain('. Receberá toda')
+    expect(texto).not.toMatch(/\bEl[ea]\b/)
+  })
+
+  it('feminino: "a nossa colaboradora" e "Ela receberá"', () => {
+    const texto = textoPadraoApresentacao({ ...base, genero: 'feminino' })
+    expect(texto).toContain('Apresentamos a nossa colaboradora **ASG Maria')
+    expect(texto).toContain('Ela receberá toda')
+  })
+
+  it('masculino: "Ele receberá"', () => {
+    expect(textoPadraoApresentacao({ ...base, genero: 'masculino' })).toContain('Ele receberá toda')
+  })
+})
+
+describe('emailApresentacao', () => {
+  it('assunto com nome e cliente; corpo sem os ** do negrito', () => {
+    const texto = textoPadraoApresentacao({ funcao: 'ASG', nomeCompleto: 'Ana Souza', cliente: 'Great Place', genero: 'feminino' })
+    const { assunto, corpo } = emailApresentacao({ texto, nomeExibicao: 'Ana Souza', cliente: 'Great Place', genero: 'feminino' })
+    expect(assunto).toBe('Apresentação de colaboradora — Ana Souza (Great Place)')
+    expect(corpo).not.toContain('**')
+    expect(corpo).toContain('Apresentamos a nossa colaboradora ASG Ana Souza.')
+    expect(corpo).toContain('anexo')
+  })
+
+  it('textoInformativoSimples tira o negrito e mantém parágrafos', () => {
+    expect(textoInformativoSimples('Olá **mundo**\n\n\nFim')).toBe('Olá mundo\n\nFim')
   })
 })
