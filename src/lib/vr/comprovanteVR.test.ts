@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { gerarRecibosLoteHTML } from './comprovanteVR'
+import { gerarComprovanteIndividualHTML, gerarRecibosLoteHTML } from './comprovanteVR'
 import type { VRResultadoCalculo, VRConfiguracao } from '@/types'
 
 const configBase: VRConfiguracao = {
@@ -54,5 +54,27 @@ describe('gerarRecibosLoteHTML', () => {
     const html = gerarRecibosLoteHTML(resultados, configBase)
 
     expect(html).toContain('R$ 350.00')
+  })
+
+  it('deve explicar em todos os recibos o desconto de faltas após o corte', () => {
+    const resultados = [
+      criarResultado({ nome: 'Acácio' }),
+      criarResultado({ nome: 'Maria' }),
+    ]
+
+    const html = gerarRecibosLoteHTML(resultados, configBase)
+
+    expect(html.match(/<strong>Importante:<\/strong>/g)).toHaveLength(2)
+    expect(html).toContain('após a data de corte (20/06/2026)')
+    expect(html).toContain('até o último dia do mês (30/06/2026)')
+    expect(html).toContain('na carga de VR do mês seguinte, com o desconto do valor correspondente')
+  })
+
+  it('deve incluir a mesma orientação no comprovante individual', () => {
+    const html = gerarComprovanteIndividualHTML(criarResultado({}), configBase)
+
+    expect(html).toContain('<strong>Importante:</strong>')
+    expect(html).toContain('após a data de corte (20/06/2026)')
+    expect(html).toContain('até o último dia do mês (30/06/2026)')
   })
 })

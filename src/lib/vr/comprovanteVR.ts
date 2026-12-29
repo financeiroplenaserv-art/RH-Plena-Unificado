@@ -1,6 +1,12 @@
 import type { VRResultadoCalculo, VRConfiguracao } from '@/types'
-import { escapeHtml, formatarDataDeTimestamp } from '@/lib/utils'
+import { escapeHtml, formatarData, formatarDataDeTimestamp, parseDataLocal } from '@/lib/utils'
 import { nomeExibicaoVR } from './nomePorCpf'
+
+function textoNotaFaltasAposCorte(dataCorte: string): string {
+  const corte = parseDataLocal(dataCorte)
+  const ultimoDiaMes = new Date(corte.getFullYear(), corte.getMonth() + 1, 0)
+  return `faltas ocorridas após a data de corte (${formatarData(dataCorte)}) e até o último dia do mês (${ultimoDiaMes.toLocaleDateString('pt-BR')}) serão apuradas na carga de VR do mês seguinte, com o desconto do valor correspondente.`
+}
 
 export function gerarComprovanteIndividualHTML(
   resultado: VRResultadoCalculo,
@@ -43,7 +49,10 @@ export function gerarComprovanteIndividualHTML(
     <div class="row"><span>💵 Valor dias</span><span>R$ ${valorDias.toFixed(2)}</span></div>
     <div class="row"><span>➕ Valor extra</span><span>R$ ${valorExtra.toFixed(2)}</span></div>
     <div class="row total"><span>💰 Valor total</span><span>R$ ${valorTotal.toFixed(2)}</span></div>
-    <p style="margin-top: 24px; font-size: 0.875rem; color: #6b7280;">
+    <p style="margin-top: 24px; font-size: 0.875rem; line-height: 1.45; color: #475569;">
+      <strong>Importante:</strong> ${textoNotaFaltasAposCorte(config.dataCorte)}
+    </p>
+    <p style="margin-top: 16px; font-size: 0.875rem; color: #6b7280;">
       Corte: ${escapeHtml(config.dataCorte)} | Efetivação: ${escapeHtml(config.dataEfetivacao)}
     </p>
   </div>
@@ -170,6 +179,7 @@ export function gerarRecibosLoteHTML(
           </div>
         </div>
         <div class="footer">
+          <p class="nota-corte"><strong>Importante:</strong> ${textoNotaFaltasAposCorte(config.dataCorte)}</p>
           <p>Data de emissão: ${dataEmissao}</p>
           <p>Este recibo é um comprovante de crédito de vale refeição.</p>
         </div>
@@ -274,6 +284,7 @@ export function gerarRecibosLoteHTML(
       border-top: 1px solid #e2e8f0;
     }
     .footer p { margin: 4px 0; }
+    .footer .nota-corte { margin-bottom: 12px; line-height: 1.45; color: #475569; }
     @media print {
       body { background: white; }
       .cover { background: #1e3a8a !important; }
