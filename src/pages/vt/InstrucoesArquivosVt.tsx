@@ -79,7 +79,10 @@ export function InstrucoesImportacoes() {
         <strong className="text-foreground">Optantes (Alterdata), 2 PDFs:</strong> o relatório de quem{' '}
         <strong className="text-foreground">desconta VT</strong> (tabela com CPF, nome e matrícula) e o relatório{' '}
         <strong className="text-foreground">"Declaração de Não Beneficiário"</strong> (uma página por pessoa). Tire os
-        dois da Alterdata, para a empresa toda. Pode anexar os dois de uma vez: o sistema reconhece qual é qual.
+        dois da Alterdata, para a empresa toda. No Alterdata, os relatórios se chamam{' '}
+        <strong className="text-foreground">Relação de Distribuição</strong> (quem desconta VT) e{' '}
+        <strong className="text-foreground">Não Beneficiários</strong>. Pode anexar os dois de uma vez: o sistema
+        reconhece qual é qual.
       </p>
       <p>
         <strong className="text-foreground">Bilhete Único (Riocard), 1 PDF por conta:</strong> no portal da Riocard,{' '}

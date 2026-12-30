@@ -7,8 +7,8 @@ Combinado com a gestora em 21/11/2026, depois do recomeço do módulo.
 
 Tirar do Alterdata, para a **Plena EA** e a **Plena Tech**:
 
-- relatório de quem **desconta VT** (lista com CNPJ, matrícula, nome e CPF);
-- **Declaração de Não Beneficiário** (uma página por pessoa).
+- **Relação de Distribuição**: relatório de quem **desconta VT** (lista com CNPJ, matrícula, nome e CPF);
+- **Não Beneficiários**: Declaração de Não Beneficiário (uma página por pessoa).
 
 Regras:
 

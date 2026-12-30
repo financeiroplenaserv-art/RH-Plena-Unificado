@@ -299,6 +299,9 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
             Estes relatórios atualizam os optantes no CORH, mas não comprovam o desconto em folha. A confirmação do desconto é somente na ficha do colaborador no Alterdata, campo <strong>% VT = 6</strong>; a API do e-Contador não fornece essa informação.
           </p>
           <div className="space-y-1.5">
+            <p className="text-[12px] text-muted-foreground">
+              No Alterdata, extraia <strong>Relação de Distribuição</strong> (quem desconta VT) e <strong>Não Beneficiários</strong>.
+            </p>
             <Label htmlFor="pdf-alterdata">PDFs do Alterdata (desconta VT e Declaração de Não Beneficiário)</Label>
             <Input
               id="pdf-alterdata"
