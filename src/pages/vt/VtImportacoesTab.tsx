@@ -158,8 +158,8 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
     return lista
   }
 
-  async function lerAlterdata(files: FileList | null) {
-    if (!files?.length) return
+  async function lerAlterdata(files: File[]) {
+    if (files.length === 0) return
     setLendoA(true)
     setResultadoA(null)
     try {
@@ -167,14 +167,14 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
       let desc: RegistroAlterdata[] = descontaReg ?? []
       let nao: RegistroAlterdata[] = naoReg ?? []
       const nomes: string[] = [...arquivosAlterdata]
-      for (const f of Array.from(files)) {
+      for (const f of files) {
         const rel = extrairRelatorioAlterdata(await extrairPaginasPosicionais(f))
         if (!rel.tipo || rel.registros.length === 0) {
           toast.error(`"${f.name}": não reconheci como relatório de optantes do Alterdata.`)
           continue
         }
-        if (rel.tipo === 'desconta') desc = rel.registros
-        else nao = rel.registros
+        if (rel.tipo === 'desconta') desc = [...desc, ...rel.registros]
+        else nao = [...nao, ...rel.registros]
         nomes.push(`${f.name} (${rel.tipo === 'desconta' ? 'desconta VT' : 'não beneficiário'}: ${rel.registros.length})`)
       }
       setDescontaReg(desc)
@@ -188,14 +188,14 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
     }
   }
 
-  async function lerRiocard(files: FileList | null) {
-    if (!files?.length) return
+  async function lerRiocard(files: File[]) {
+    if (files.length === 0) return
     setLendoB(true)
     setResultadoB(null)
     try {
       await garantirColaboradores(true)
       const novos: RelatorioRiocard[] = [...relatoriosRio]
-      for (const f of Array.from(files)) {
+      for (const f of files) {
         const rel = extrairRiocard(await extrairPaginasPosicionais(f))
         if (rel.linhas.length === 0) {
           toast.error(`"${f.name}": não encontrei funcionários da Riocard neste PDF.`)
@@ -217,7 +217,10 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
   }
 
   const previaA: PreviaOptantes | null = useMemo(
-    () => (colaboradores && (descontaReg || naoReg) ? calcularPreviaOptantes(descontaReg ?? [], naoReg ?? [], colaboradores) : null),
+    () =>
+      colaboradores && (descontaReg?.length ?? 0) + (naoReg?.length ?? 0) > 0
+        ? calcularPreviaOptantes(descontaReg ?? [], naoReg ?? [], colaboradores)
+        : null,
     [colaboradores, descontaReg, naoReg],
   )
 
@@ -310,8 +313,9 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
               multiple
               disabled={lendoA}
               onChange={(e) => {
-                void lerAlterdata(e.target.files)
+                const arquivos = Array.from(e.target.files ?? [])
                 e.target.value = ''
+                void lerAlterdata(arquivos)
               }}
             />
             {lendoA && <p className="text-[12px] text-muted-foreground">Lendo os arquivos…</p>}
@@ -396,8 +400,9 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
                 multiple
                 disabled={lendoB}
                 onChange={(e) => {
-                  void lerRiocard(e.target.files)
+                  const arquivos = Array.from(e.target.files ?? [])
                   e.target.value = ''
+                  void lerRiocard(arquivos)
                 }}
               />
               {lendoB && <p className="text-[12px] text-muted-foreground">Lendo os arquivos…</p>}
