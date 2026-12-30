@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect } from 'react'
 import { supabase } from '@/lib/supabase'
 import { toast } from 'sonner'
 import * as econtadorApi from '@/services/econtadorApi'
-import { deveIgnorarErroImportacao, extrairMensagemErro, mapearDepartamentosImportacao, mensagemDepartamentoNaoResolvido, chaveDepartamento, deduplicarFuncionariosImportacao } from '@/lib/econtador'
+import { deveIgnorarErroImportacao, extrairMensagemErro, mapearDepartamentosImportacao, mensagemDepartamentoNaoResolvido, chaveDepartamento, deduplicarFuncionariosImportacao, montarEnderecoImportacao } from '@/lib/econtador'
 import type { DepartamentoFuzzy } from '@/lib/departamentos'
 import { agoraBrasil, hojeBrasil } from '@/lib/utils'
 import { extrairPeriodoFeriasEcontador, decidirSincronizacaoFerias } from '@/lib/ferias/feriasEcontador'
@@ -424,8 +424,7 @@ export function useEContador() {
         }
 
         const cargo = f.nomefuncao ? f.nomefuncao.split(' - ').pop() || f.nomefuncao : null
-        const partesEnd = [f.rua, f.numero, f.complemento, f.bairro].filter(Boolean)
-        const endereco = partesEnd.length > 0 ? partesEnd.join(', ') : null
+        const endereco = montarEnderecoImportacao(f.rua, f.numero, f.complemento, f.bairro)
 
         const dadosCompletos: Record<string, unknown> = {}
         Object.entries(f).forEach(([k, v]) => {

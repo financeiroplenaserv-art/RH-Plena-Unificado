@@ -11,6 +11,9 @@ import type { PrecisaoOrigemVT } from '@/types/vt'
 // corta o token e tudo o que segue ("QD 31", "BLC 11 AP", "53 FUNDOS").
 const LIXO_COMPLEMENTO = /\b(LT|LOTE|QD|QUADRA|BLC|BL|BLOCO|CS|CASA|AP|APT|APTO|FUNDOS|SL|SALA|CJ|CONJ)\b.*/i
 
+// Prefixo repetido na origem ("Rua Rua Maestro...") não é rua dupla.
+const PREFIXO_LOGRADOURO_DUPLICADO = /^(RUA|AV|AVENIDA|TRAVESSA|ESTRADA|EST|RODOVIA|ALAMEDA)(\s+\1)+(?=\s)/i
+
 // Rua dupla grudada: "RUA JARDIM FIGUEIRA RUA B" -> fica só a primeira.
 const RUA_DUPLA = /^(.+?)\s+(RUA|AV|AVENIDA|TRAVESSA|ESTRADA|EST|RODOVIA|ALAMEDA)\s+/i
 
@@ -30,7 +33,7 @@ export function normalizarEnderecoCasa(endereco: string | null): EnderecoCasaNor
     .map((p) => p.trim())
     .filter(Boolean)
   if (partes.length === 0) return null
-  let rua = partes[0]
+  let rua = partes[0].replace(PREFIXO_LOGRADOURO_DUPLICADO, '$1')
   const dupla = rua.match(RUA_DUPLA)
   if (dupla) rua = dupla[1]
   let numero = partes[1] || ''

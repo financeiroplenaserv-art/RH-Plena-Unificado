@@ -113,7 +113,7 @@ export function mensagemDepartamentoNaoResolvido(nome: string): string {
 }
 
 // ------------------------------------------------------------
-// Deduplicação da lista da Alterdata
+// Rotinas compartilhadas da importação e do sync
 // ------------------------------------------------------------
 
 // >>> SYNC-ECONTADOR: INÍCIO — esta região é copiada verbatim para
@@ -130,6 +130,19 @@ export function mensagemDepartamentoNaoResolvido(nome: string): string {
  */
 export function chaveDepartamento(nome: string): string {
   return nome.trim().toLowerCase()
+}
+
+const PREFIXO_LOGRADOURO_DUPLICADO = /^(RUA|AV|AVENIDA|TRAVESSA|ESTRADA|EST|RODOVIA|ALAMEDA)(\s+\1)+(?=\s)/i
+
+export function montarEnderecoImportacao(
+  rua?: string | null,
+  numero?: string | null,
+  complemento?: string | null,
+  bairro?: string | null
+): string | null {
+  const logradouro = rua?.replace(PREFIXO_LOGRADOURO_DUPLICADO, '$1')
+  const partes = [logradouro, numero, complemento, bairro].filter(Boolean)
+  return partes.length > 0 ? partes.join(', ') : null
 }
 
 export interface FuncionarioDedup {

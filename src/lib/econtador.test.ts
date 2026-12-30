@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { chaveDepartamento, deduplicarFuncionariosImportacao, deveIgnorarErroImportacao, extrairMensagemErro, mapearDepartamentosImportacao, mensagemDepartamentoNaoResolvido } from './econtador'
+import { chaveDepartamento, deduplicarFuncionariosImportacao, deveIgnorarErroImportacao, extrairMensagemErro, mapearDepartamentosImportacao, mensagemDepartamentoNaoResolvido, montarEnderecoImportacao } from './econtador'
 import { REDIRECIONAMENTOS_DEPARTAMENTO_INATIVO } from './departamentos'
 import type { DepartamentoFuzzy } from './departamentos'
 
@@ -221,6 +221,24 @@ describe('redirect de linha inativa (decisão da gestão, 15/10/2026)', () => {
   })
 })
 
+describe('montarEnderecoImportacao', () => {
+  it('remove prefixo de logradouro repetido sem alterar número, complemento ou bairro', () => {
+    expect(montarEnderecoImportacao('Rua Rua Maestro Vila Lobos', '52', null, 'Neves')).toBe(
+      'Rua Maestro Vila Lobos, 52, Neves',
+    )
+    expect(montarEnderecoImportacao('Rua Rua Rua Maestro Vila Lobos', '52', 'Casa 1', 'Neves')).toBe(
+      'Rua Maestro Vila Lobos, 52, Casa 1, Neves',
+    )
+  })
+
+  it('mantém endereço sem duplicação e os campos vazios fora do texto', () => {
+    expect(montarEnderecoImportacao('Rua Maestro Vila Lobos', '52', null, 'Neves')).toBe(
+      'Rua Maestro Vila Lobos, 52, Neves',
+    )
+    expect(montarEnderecoImportacao(null, null, null, null)).toBeNull()
+  })
+})
+
 describe('deduplicarFuncionariosImportacao (15/10/2026 — mesma pessoa 2x na Alterdata)', () => {
   const vigente = { cpf: '111', codigo: '55', id: 'a1', nome: 'MARIA', demissao: null, admissao: '2024-03-01' }
   const demitido = { cpf: '111', codigo: '55', id: 'a1', nome: 'MARIA', demissao: '2020-06-30', admissao: '2018-01-10' }
@@ -280,4 +298,18 @@ describe('cópia na Edge Function sync-econtador', () => {
       ).toBe(true)
     }
   )
+
+  it('a sync-econtador não acessa as tabelas do módulo Férias', () => {
+    expect(fn).not.toContain("from('ferias_")
+    expect(fn).not.toContain('sincronizarFeriasEcontador')
+    expect(fn).not.toContain('feriasSincronizadas')
+  })
+
+  it('o sync de Férias tem function, chave e entrypoint próprios', () => {
+    const ferias = readFileSync(resolve(raiz, 'supabase/functions/sync-ferias-econtador/index.ts'), 'utf8')
+    expect(ferias).toContain('Deno.serve')
+    expect(ferias).toContain("Deno.env.get('FERIAS_CRON_KEY')")
+    expect(ferias).toContain("from('ferias_solicitacoes')")
+    expect(ferias).not.toContain('processarEmpresa(supabase, token')
+  })
 })

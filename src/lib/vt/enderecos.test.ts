@@ -21,6 +21,15 @@ describe('normalizarEnderecoCasa', () => {
     })
   })
 
+  it('prefixo de logradouro repetido não vira somente "Rua" (caso Ricardo Marins)', () => {
+    expect(normalizarEnderecoCasa('Rua Rua Maestro Vila Lobos, 52, Neves')).toEqual({
+      rua: 'Rua Maestro Vila Lobos',
+      numero: '52',
+      bairro: 'Neves',
+    })
+    expect(normalizarEnderecoCasa('Rua Rua Rua Maestro Vila Lobos, 52, Neves')?.rua).toBe('Rua Maestro Vila Lobos')
+  })
+
   it('complemento "53 FUNDOS" é descartado e o bairro vem do fim', () => {
     expect(normalizarEnderecoCasa('RUA AGOSTINHO CARDOSO DE ARAUJO, 0, 53 FUNDOS, PORTO VELHO')).toEqual({
       rua: 'RUA AGOSTINHO CARDOSO DE ARAUJO',
@@ -97,6 +106,12 @@ describe('textoOrigemCasa', () => {
   it('sem número: rua, bairro, cidade', () => {
     expect(textoOrigemCasa('RUA JARDIM FIGUEIRA RUA B , 0, LT 59, CARAMUJO', 'Niterói')).toBe(
       'RUA JARDIM FIGUEIRA, CARAMUJO, Niterói',
+    )
+  })
+
+  it('prefixo repetido: envia a rua completa ao Google (caso Ricardo Marins)', () => {
+    expect(textoOrigemCasa('Rua Rua Maestro Vila Lobos, 52, Neves', 'São Gonçalo', '24426-280')).toBe(
+      'Rua Maestro Vila Lobos, 52, Neves, São Gonçalo - RJ, 24426-280',
     )
   })
 
