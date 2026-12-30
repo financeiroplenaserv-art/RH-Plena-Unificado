@@ -47,8 +47,10 @@ describe.skipIf(!existem)('VtImportacoesTab — upload dos quatro relatórios', 
     expect(screen.getByText('Lido: relação de distribuição vt tech.PDF (desconta VT: 6)')).toBeInTheDocument()
     expect(screen.getByText('Lido: não beneficiário ea.PDF (não beneficiário: 64)')).toBeInTheDocument()
     expect(screen.getByText('Lido: não beneficiário tech.PDF (não beneficiário: 4)')).toBeInTheDocument()
-    expect(screen.getByText('300')).toBeInTheDocument()
+    expect(screen.getByText('296')).toBeInTheDocument()
     expect(screen.getByText('28')).toBeInTheDocument()
+    expect(screen.getByText('Desconto de 6% sem receber VT (não altera)')).toBeInTheDocument()
+    expect(screen.getByText('WILIAN PEREIRA')).toBeInTheDocument()
     expect(screen.queryByText('330')).not.toBeInTheDocument()
   }, 60000)
 

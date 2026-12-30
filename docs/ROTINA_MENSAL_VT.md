@@ -18,6 +18,8 @@ Regras:
 Quem aparece em "desconta" é optante no CORH; quem aparece em "não desconta" não é.
 Os dias e valores desses relatórios não servem: usar só para saber quem é optante.
 
+**Exceção permanente — desconto de 6% sem receber VT:** quando a pessoa deve ter o desconto em folha, mas não deve receber o benefício, o cadastro correto é `vt_optante = false` e `vt_seis_conferido = true`. A importação classifica essa pessoa em **"Desconto de 6% sem receber VT"**, sem divergência. Ela fica fora da carga, do Arquivo Riocard e do Fechamento, e o desconto continua. Não é exclusão mensal nem rascunho temporário.
+
 > **Como fazer (desde 22/11/2026):** aba **VT → Importações do mês**, cartão 1. Anexe os dois PDFs
 > (pode ser de uma vez), confira a prévia (vão virar optantes / vão deixar de ser / nos dois relatórios /
 > não encontrados / fora dos relatórios) e clique em **Gravar mudanças**. O casamento é por CPF

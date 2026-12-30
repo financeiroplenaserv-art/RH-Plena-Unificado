@@ -161,6 +161,8 @@ export interface PreviaOptantes {
   virarOptante: MudancaOptante[]
   deixarDeSerOptante: MudancaOptante[]
   semMudanca: MudancaOptante[]
+  /** Não optante com desconto de 6% confirmado: situação intencional, não entra na carga e não diverge. */
+  descontoSemBeneficio: MudancaOptante[]
   /** O relatório discorda da conferência registrada dos 6%: NÃO grava, conferir no Alterdata. */
   divergenciasConferencia: MudancaOptante[]
   conflitos: {
@@ -214,6 +216,7 @@ export function calcularPreviaOptantes(
     virarOptante: [],
     deixarDeSerOptante: [],
     semMudanca: [],
+    descontoSemBeneficio: [],
     divergenciasConferencia: [],
     conflitos: [],
     naoEncontradosDesconta: [],
@@ -241,14 +244,16 @@ export function calcularPreviaOptantes(
       continue
     }
     const m: MudancaOptante = { colaborador: d.colaborador, registro: d.registro, para: true, casadoPor: d.por }
-    if (d.colaborador.vt_optante === true) previa.semMudanca.push(m)
+    if (d.colaborador.vt_optante === false && d.colaborador.vt_seis_conferido === true) previa.descontoSemBeneficio.push(m)
+    else if (d.colaborador.vt_optante === true) previa.semMudanca.push(m)
     else if (temConferencia(d.colaborador)) previa.divergenciasConferencia.push(m)
     else previa.virarOptante.push(m)
   }
   for (const [id, n] of noNao) {
     if (noDesconta.has(id)) continue
     const m: MudancaOptante = { colaborador: n.colaborador, registro: n.registro, para: false, casadoPor: n.por }
-    if (n.colaborador.vt_optante === false) previa.semMudanca.push(m)
+    if (n.colaborador.vt_optante === false && n.colaborador.vt_seis_conferido === true) previa.descontoSemBeneficio.push(m)
+    else if (n.colaborador.vt_optante === false) previa.semMudanca.push(m)
     else if (temConferencia(n.colaborador)) previa.divergenciasConferencia.push(m)
     else previa.deixarDeSerOptante.push(m)
   }
@@ -260,6 +265,7 @@ export function calcularPreviaOptantes(
   previa.virarOptante.sort(porNome)
   previa.deixarDeSerOptante.sort(porNome)
   previa.semMudanca.sort(porNome)
+  previa.descontoSemBeneficio.sort(porNome)
   previa.divergenciasConferencia.sort(porNome)
   previa.foraDosRelatorios.sort((a, b) => a.nome_completo.localeCompare(b.nome_completo, 'pt-BR'))
   return previa

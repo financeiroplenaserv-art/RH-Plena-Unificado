@@ -348,6 +348,9 @@ export function VtImportacoesTab({ podeGerenciar, recarregarVt }: Props) {
               <Secao titulo="Sem mudança" quantidade={previaA.semMudanca.length}>
                 <Tabela cabecalho={['Nome', 'CPF', 'Optante']} linhas={previaA.semMudanca.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Sim' : 'Não'])} />
               </Secao>
+              <Secao titulo="Desconto de 6% sem receber VT (não altera)" quantidade={previaA.descontoSemBeneficio.length} variante="info" dica="fica fora da carga; o desconto em folha continua">
+                <Tabela cabecalho={['Nome', 'CPF', 'Relatório diz']} linhas={previaA.descontoSemBeneficio.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Recebe VT' : 'Não recebe'])} />
+              </Secao>
               <Secao aberta titulo="Divergência com a conferência dos 6% — conferir (não grava)" quantidade={previaA.divergenciasConferencia.length} variante="danger" dica="a conferência registrada manda; confira o campo % VT no Alterdata">
                 <Tabela cabecalho={['Nome', 'CPF', 'Relatório diz', 'Conferência dos 6%']} linhas={previaA.divergenciasConferencia.map((m) => [m.colaborador.nome_completo, m.registro.cpf ?? '', m.para ? 'Recebe VT' : 'Não recebe', m.colaborador.vt_seis_conferido ? 'Tem 6%' : 'Não tem 6%'])} />
               </Secao>

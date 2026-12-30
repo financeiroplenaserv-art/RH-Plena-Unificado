@@ -131,6 +131,22 @@ describe('calcularPreviaOptantes', () => {
     expect(p.semMudanca.map((m) => m.colaborador.id)).toEqual(['4'])
   })
 
+  it('não optante com 6% confirmado é desconto sem benefício, não divergência (caso Willian)', () => {
+    const willian = { ...colab('w', 'Willian Pereira', '06514194761', null, false), vt_seis_conferido: true }
+    const p = calcularPreviaOptantes([reg('Willian Pereira', '06514194761')], [], [willian])
+    expect(p.descontoSemBeneficio.map((m) => m.colaborador.id)).toEqual(['w'])
+    expect(p.divergenciasConferencia).toEqual([])
+    expect(p.virarOptante).toEqual([])
+    expect(p.deixarDeSerOptante).toEqual([])
+  })
+
+  it('desconto sem benefício também permanece coerente no relatório de não beneficiários', () => {
+    const willian = { ...colab('w', 'Willian Pereira', '06514194761', null, false), vt_seis_conferido: true }
+    const p = calcularPreviaOptantes([], [reg('Willian Pereira', '06514194761')], [willian])
+    expect(p.descontoSemBeneficio.map((m) => m.colaborador.id)).toEqual(['w'])
+    expect(p.divergenciasConferencia).toEqual([])
+  })
+
   it('sem CPF no relatório casa só por matrícula exata; nunca por nome', () => {
     const cs = [colab('1', 'Ana Silva', null, '000743', false), colab('2', 'Ana Silva', null, '9', false)]
     const p = calcularPreviaOptantes([reg('Ana Silva', null, '743'), reg('Ana Silva', null, null)], [], cs)
